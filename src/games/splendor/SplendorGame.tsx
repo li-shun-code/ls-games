@@ -97,6 +97,7 @@ export const SplendorGame: React.FC<SplendorGameProps> = ({
     let cancelled = false;
     setAiThinking(true);
 
+    const aiDelay = 1350 + Math.floor(Math.random() * 450);
     const timer = setTimeout(async () => {
       try {
         const decision = await chooseSplendorAIAction(state, llmConfig, useLLM && llmReady);
@@ -113,7 +114,7 @@ export const SplendorGame: React.FC<SplendorGameProps> = ({
       } finally {
         if (!cancelled) setAiThinking(false);
       }
-    }, 520);
+    }, aiDelay);
 
     return () => {
       cancelled = true;

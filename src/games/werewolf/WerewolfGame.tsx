@@ -46,7 +46,7 @@ import {
 } from './ai';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
-import { CHARACTER_VOICES, playPresetVoice, speak } from '../../lib/tts';
+import { CHARACTER_VOICES, playPresetVoice, speakAsync, stopTTS } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
 import { AvatarId, GameAvatar } from '../../components/GameAvatars';
 
@@ -140,12 +140,15 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
   } | null>(null);
   const [winner, setWinner] = useState<Camp | null>(null);
   const [busy, setBusy] = useState(false);
+  const [activeSpeech, setActiveSpeech] = useState<{ seat: number; name: string; text: string } | null>(null);
   const [showConfig, setShowConfig] = useState(false);
   const [mobileTab, setMobileTab] = useState<'table' | 'logs'>('table');
 
   const logEndRef = useRef<HTMLDivElement>(null);
   const runIdRef = useRef(0);
   const recordedWinRef = useRef(false);
+  const skipSpeechRef = useRef<(() => void) | null>(null);
+  const manualSkipRef = useRef(false);
 
   const llmAvailable = isLLMReady(llmConfig);
   const effectiveUseLLM = aiEngineMode === 'llm' && llmAvailable;
@@ -210,6 +213,9 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
   );
 
   const startGame = () => {
+    stopTTS();
+    skipSpeechRef.current?.();
+    setActiveSpeech(null);
     runIdRef.current += 1;
     recordedWinRef.current = false;
     setShowConfig(false);
@@ -376,7 +382,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       if (humanPlayer?.alive && humanPlayer.role === 'werewolf') return;
 
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 600));
+      await new Promise((r) => setTimeout(r, 1700));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const leadWolf = aliveWolves[0];
@@ -402,7 +408,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       if (seer.isHuman) return;
 
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 450));
+      await new Promise((r) => setTimeout(r, 1200));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const targetSeat = programSeerTarget(seer, buildAIContext());
@@ -427,7 +433,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       if (witch.isHuman) return;
 
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 1300));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const action = programWitchAction(witch, nightState.wolfTarget, buildAIContext());
@@ -474,7 +480,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
 
     const runAIHunter = async () => {
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 750));
+      await new Promise((r) => setTimeout(r, 1600));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const target = programHunterShoot(hunter, buildAIContext());
@@ -580,6 +586,12 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     [day, appendLog]
   );
 
+  const handleSkipCurrentSpeech = () => {
+    manualSkipRef.current = true;
+    stopTTS();
+    skipSpeechRef.current?.();
+  };
+
   useEffect(() => {
     if (phase !== 'day_discuss' || currentSpeakerSeat === null) return;
     const speaker = players.find((p) => p.seat === currentSpeakerSeat);
@@ -587,16 +599,32 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       advanceSpeaker(currentSpeakerSeat, speakQueue);
       return;
     }
-    if (speaker.isHuman) return;
+    if (speaker.isHuman) {
+      setActiveSpeech(null);
+      return;
+    }
 
     const currentRun = runIdRef.current;
     let cancelled = false;
+    manualSkipRef.current = false;
+
+    const waitCancellable = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          skipSpeechRef.current = null;
+          resolve();
+        }, ms);
+        skipSpeechRef.current = () => {
+          clearTimeout(timer);
+          skipSpeechRef.current = null;
+          resolve();
+        };
+      });
 
     const runAISpeech = async () => {
       setBusy(true);
-      if (!effectiveUseLLM) {
-        await new Promise((r) => setTimeout(r, 750));
-      }
+      const isFirstSpeaker = speakQueue[0] === speaker.seat;
+      await waitCancellable(isFirstSpeaker ? 1800 : 750);
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const res = await generateDaySpeech(speaker, buildAIContext(), effectiveUseLLM, llmConfig);
@@ -610,10 +638,6 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         content: res.speech,
         byLLM: res.byLLM,
       });
-      speak(res.speech, {
-        voice: CHARACTER_VOICES.seat(speaker.seat),
-        interrupt: false,
-      });
 
       if (res.accusedSeat) {
         setSuspicion((prev) => ({
@@ -623,12 +647,32 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       }
 
       setBusy(false);
+      setActiveSpeech({ seat: speaker.seat, name: speaker.name, text: res.speech });
+
+      const played = await speakAsync(res.speech, {
+        voice: CHARACTER_VOICES.seat(speaker.seat),
+        interrupt: true,
+      });
+      if (cancelled || runIdRef.current !== currentRun) return;
+
+      if (!manualSkipRef.current) {
+        if (!played) {
+          const readMs = Math.min(4200, Math.max(2200, res.speech.length * 95));
+          await waitCancellable(readMs);
+        } else {
+          await waitCancellable(700);
+        }
+      }
+      if (cancelled || runIdRef.current !== currentRun) return;
+
+      setActiveSpeech(null);
       advanceSpeaker(speaker.seat, speakQueue);
     };
 
     runAISpeech();
     return () => {
       cancelled = true;
+      skipSpeechRef.current?.();
     };
   }, [
     phase,
@@ -709,7 +753,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
           speakerName: '法官',
           content: '平票或无人得票，今日无人被放逐。',
         });
-        await new Promise((r) => setTimeout(r, 850));
+        await new Promise((r) => setTimeout(r, 2400));
         if (runIdRef.current !== currentRun) return;
         setBusy(false);
         startNextNight(day + 1);
@@ -754,7 +798,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         return;
       }
 
-      await new Promise((r) => setTimeout(r, 850));
+      await new Promise((r) => setTimeout(r, 2400));
       if (runIdRef.current !== currentRun) return;
       setBusy(false);
       startNextNight(day + 1);
@@ -1510,18 +1554,36 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
                 !humanTurnToSpeak &&
                 !humanTurnToVote &&
                 phase !== 'game_over' && (
-                  <div className="flex items-center justify-between text-xs text-stone-500">
-                    <div className="flex items-center gap-1.5">
-                      <FastForward className="w-3.5 h-3.5 text-amber-600" />
-                      <span>
-                        {humanPlayer && !humanPlayer.alive
-                          ? '你已出局，正在观战 AI 玩家的后续对局...'
-                          : '其他玩家正在行动或发言，请留意右侧实况记录...'}
-                      </span>
+                  <div className="flex items-center justify-between gap-2 text-xs text-stone-600">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <FastForward className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      {activeSpeech ? (
+                        <div className="min-w-0 flex-1">
+                          <span className="font-semibold text-amber-800 mr-1.5">{activeSpeech.seat}号 {activeSpeech.name} 正在发言：</span>
+                          <span className="text-stone-700 line-clamp-1">{activeSpeech.text}</span>
+                        </div>
+                      ) : (
+                        <span className="truncate">
+                          {humanPlayer && !humanPlayer.alive
+                            ? '你已出局，正在观战 AI 玩家的后续对局...'
+                            : '其他玩家正在行动或思考发言，请留意右侧实况记录...'}
+                        </span>
+                      )}
                     </div>
-                    <div className="flex items-center gap-1 text-stone-400">
-                      <Users className="w-3.5 h-3.5" />
-                      {players.filter((p) => p.alive).length}/{players.length}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {phase === 'day_discuss' && currentSpeakerSeat !== null && (
+                        <button
+                          type="button"
+                          onClick={handleSkipCurrentSpeech}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 transition-colors"
+                        >
+                          下一位
+                        </button>
+                      )}
+                      <div className="flex items-center gap-1 text-stone-400">
+                        <Users className="w-3.5 h-3.5" />
+                        {players.filter((p) => p.alive).length}/{players.length}
+                      </div>
                     </div>
                   </div>
                 )}

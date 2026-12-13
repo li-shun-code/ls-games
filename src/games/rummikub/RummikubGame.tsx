@@ -93,6 +93,7 @@ export const RummikubGame: React.FC<RummikubGameProps> = ({
     let cancelled = false;
     setAiBusy(true);
 
+    const aiDelay = 1450 + Math.floor(Math.random() * 450);
     const timer = setTimeout(async () => {
       try {
         const res = await runRummikubAITurn(state, llmConfig, effectiveLLM);
@@ -107,7 +108,7 @@ export const RummikubGame: React.FC<RummikubGameProps> = ({
       } finally {
         if (!cancelled) setAiBusy(false);
       }
-    }, 650);
+    }, aiDelay);
 
     return () => {
       cancelled = true;

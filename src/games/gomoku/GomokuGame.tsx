@@ -167,7 +167,8 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
       setWarningMsg(null);
 
       if (!effectiveUseLLM) {
-        await new Promise((r) => setTimeout(r, 220));
+        const thinkMs = 800 + Math.floor(Math.random() * 450);
+        await new Promise((r) => setTimeout(r, thinkMs));
       }
 
       if (cancelled || gameIdRef.current !== currentGameId) return;

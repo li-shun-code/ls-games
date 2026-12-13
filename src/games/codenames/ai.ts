@@ -4,14 +4,11 @@ import { CodenamesCard, CodenamesClue, CodenamesState } from './engine';
 export function generateProgramClue(state: CodenamesState, team: 'red' | 'blue'): CodenamesClue {
   const unrevealed = state.cards.filter((c) => !c.revealed);
   const myCards = unrevealed.filter((c) => c.team === team);
-  const oppCards = unrevealed.filter((c) => c.team !== team && c.team !== 'neutral' && c.team !== 'assassin');
-  const assassin = unrevealed.find((c) => c.team === 'assassin');
 
   const tagMap = new Map<string, { mine: CodenamesCard[]; opp: number; assassinHit: boolean; neutral: number }>();
 
   for (const c of unrevealed) {
     for (const tag of c.tags) {
-      // Avoid clue that is a substring of any unrevealed board word
       if (unrevealed.some((u) => u.word.includes(tag) || tag.includes(u.word))) continue;
       if (!tagMap.has(tag)) {
         tagMap.set(tag, { mine: [], opp: 0, assassinHit: false, neutral: 0 });
@@ -48,11 +45,7 @@ export function generateProgramClue(state: CodenamesState, team: 'red' | 'blue')
     bestMine = [fallbackCard];
   }
 
-  // Avoid giving count > 3 unless super clean
   const count = Math.min(bestMine.length, 3);
-  void oppCards;
-  void assassin;
-
   return {
     team,
     word: bestTag,
@@ -79,25 +72,41 @@ export async function generateSpymasterClue(
     .map((c) => c.word);
   const neutralWords = unrevealed.filter((c) => c.team === 'neutral').map((c) => c.word);
   const assassinWord = unrevealed.find((c) => c.team === 'assassin')?.word ?? '';
+  const usedClues = state.clueHistory.map((c) => c.word);
 
-  const prompt = `你是桌游《行动代号》的${team === 'red' ? '红方' : '蓝方'}队长（Spymaster）。
+  const systemPrompt = `你是桌游《行动代号(Codenames)》的顶尖${team === 'red' ? '红方' : '蓝方'}队长（Spymaster）。
+出题铁律：
+1. 给出一个 2~4 字的精准中文线索词，尽可能一次串联 2~3 个我方词；
+2. 严禁包含场上任何未翻开词语中的相同字眼，也不要重复历史已用暗号；
+3. 必须逐一检查【黑杀手词】和【敌方词】，确保你的线索绝对不会让队友联想到黑杀手词或敌方词！宁可稳妥给 1~2 词也绝不碰杀手词。
+只输出严格 JSON：{"word":"线索词","count":数字}`;
+
+  const userPrompt = `当前局势：红方剩余 ${state.redRemaining} 词，蓝方剩余 ${state.blueRemaining} 词。
 我方待猜词：${myWords.join('、')}
-敌方词（避免关联）：${oppWords.join('、')}
-路人词：${neutralWords.join('、')}
-杀手词（绝对不能关联）：${assassinWord}
-请给出一个2~4字的中文线索词（不能包含场上任何词的字眼）和关联数量(1~3)。
-只返回 JSON：{"word":"线索词","count":数字}`;
+敌方词（严禁误导）：${oppWords.join('、')}
+路人词（尽量避开）：${neutralWords.join('、')}
+黑杀手词（触碰即败！绝对远离）：${assassinWord}
+历史已给暗号：${usedClues.join('、') || '无'}
+
+请给出最佳暗号 JSON：`;
 
   try {
     const raw = await callLLMChat(
       llmConfig,
-      [{ role: 'user', content: prompt }],
-      { temperature: 0.5, maxTokens: 90, jsonMode: true }
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      { temperature: 0.45, maxTokens: 90, jsonMode: true }
     );
     const parsed = extractJSON<{ word?: string; count?: number }>(raw);
     const clueWord = parsed?.word?.trim();
     const count = Math.max(1, Math.min(myWords.length, Number(parsed?.count) || 1));
-    if (clueWord && clueWord.length <= 6) {
+    const illegalOverlap =
+      !clueWord ||
+      clueWord.length > 6 ||
+      unrevealed.some((u) => u.word.includes(clueWord) || clueWord.includes(u.word));
+    if (clueWord && !illegalOverlap) {
       return {
         team,
         word: clueWord,
@@ -121,7 +130,6 @@ export function chooseProgramOperativeGuess(
   const unrevealed = state.cards.filter((c) => !c.revealed);
   if (unrevealed.length === 0) return null;
 
-  // Score cards by tag match + character similarity
   const scored = unrevealed.map((card) => {
     let score = Math.random() * 0.4;
     if (card.tags.includes(clue.word)) score += 10;
@@ -129,7 +137,6 @@ export function chooseProgramOperativeGuess(
       if (t.includes(clue.word) || clue.word.includes(t)) score += 6;
     }
     if (clue.intendedWords?.includes(card.word)) score += 5;
-    // Slight realism: don't cheat 100%, just use tags/semantic overlap
     for (const ch of clue.word) {
       if (card.tags.some((t) => t.includes(ch))) score += 1.5;
     }
@@ -153,16 +160,29 @@ export async function chooseOperativeGuess(
     return chooseProgramOperativeGuess(state, clue);
   }
 
-  const prompt = `你是桌游《行动代号》的${clue.team === 'red' ? '红方' : '蓝方'}特工队员。
-队长给出了线索：「${clue.word}」（关联 ${clue.count} 个词）。
-场上未翻开的词：${unrevealed.map((c) => c.word).join('、')}
-请选出你认为最符合线索「${clue.word}」的一个词，只返回 JSON：{"word":"所选词语"}`;
+  const revealedSummary = state.cards
+    .filter((c) => c.revealed)
+    .map((c) => `${c.word}(${c.team === 'red' ? '红' : c.team === 'blue' ? '蓝' : '路人'})`)
+    .join('、');
+
+  const systemPrompt = `你是桌游《行动代号(Codenames)》的顶尖${clue.team === 'red' ? '红方' : '蓝方'}特工队员。
+请深度理解队长暗号的语义联想，结合已翻开词语排除干扰，从【未翻开词语列表】中选出与当前暗号语义关联最强、最确信的一个词。
+只输出严格 JSON：{"word":"所选词语"}`;
+
+  const userPrompt = `队长本轮暗号：「${clue.word}」（关联 ${clue.count} 个词，本轮剩余可猜 ${state.guessesLeft} 次）。
+已翻开词语：${revealedSummary || '暂无'}
+未翻开候选词语：${unrevealed.map((c) => c.word).join('、')}
+
+请精准选出一个词语并输出 JSON：`;
 
   try {
     const raw = await callLLMChat(
       llmConfig,
-      [{ role: 'user', content: prompt }],
-      { temperature: 0.3, maxTokens: 80, jsonMode: true }
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      { temperature: 0.2, maxTokens: 80, jsonMode: true }
     );
     const parsed = extractJSON<{ word?: string }>(raw);
     const match = unrevealed.find((c) => c.word === parsed?.word?.trim());

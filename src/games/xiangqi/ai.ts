@@ -25,37 +25,32 @@ const PIECE_VALUE: Record<PieceType, number> = {
   p: 100,
 };
 
-// Positional bonus from Red's perspective (row 0 is Black's back rank, row 9 is Red's back rank)
 function getPositionBonus(type: PieceType, side: Side, r: number, c: number): number {
-  const rr = side === 'r' ? r : 9 - r; // normalized so 9 is own back rank, 0 is enemy back rank
+  const rr = side === 'r' ? r : 9 - r;
   const centerDist = Math.abs(c - 4);
 
   switch (type) {
     case 'p': {
-      // Pawn becomes much stronger after crossing river (rr <= 4)
       if (rr <= 4) {
-        return 95 + (4 - rr) * 12 + (4 - centerDist) * 10;
+        return 95 + (4 - rr) * 14 + (4 - centerDist) * 12;
       }
       return (6 - rr) * 6;
     }
     case 'h': {
-      // Horses prefer center and advanced positions, avoid edges
-      const edgePenalty = c === 0 || c === 8 ? -25 : 0;
-      return (4 - centerDist) * 10 + (9 - rr) * 5 + edgePenalty;
+      const edgePenalty = c === 0 || c === 8 ? -28 : 0;
+      return (4 - centerDist) * 11 + (9 - rr) * 6 + edgePenalty;
     }
     case 'c': {
-      // Cannons like central file and river bank
-      const centerBonus = c === 4 ? 28 : (4 - centerDist) * 6;
-      const rankBonus = rr === 7 || rr === 4 || rr === 2 ? 15 : 0;
+      const centerBonus = c === 4 ? 32 : (4 - centerDist) * 7;
+      const rankBonus = rr === 7 || rr === 4 || rr === 2 ? 16 : 0;
       return centerBonus + rankBonus;
     }
     case 'r': {
-      // Chariots thrive on open ranks and enemy half
-      return (9 - rr) * 7 + (4 - centerDist) * 5;
+      return (9 - rr) * 8 + (4 - centerDist) * 6;
     }
     case 'a':
     case 'e': {
-      return (4 - centerDist) * 4;
+      return (4 - centerDist) * 5;
     }
     case 'k': {
       return rr === 9 && c === 4 ? 15 : 0;
@@ -107,7 +102,6 @@ function minimax(
 
   const moves = orderMoves(getAllLegalMoves(board, currentSide));
   if (moves.length === 0) {
-    // Checkmate or stalemate (in Xiangqi both lose for the side with no legal moves)
     return maximizing ? -999_000 - depth * 100 : 999_000 + depth * 100;
   }
 
@@ -148,75 +142,90 @@ function minimax(
   }
 }
 
-export function computeProgramXiangqiMove(
+interface ScoredXiangqiMove {
+  move: XiangqiMove;
+  notation: string;
+  score: number;
+  givesCheck: boolean;
+  isCheckmate: boolean;
+}
+
+function rankXiangqiMoves(
   board: XiangqiBoard,
   aiSide: Side,
-  difficulty: XiangqiDifficulty
-): { move: XiangqiMove; reason: string } | null {
+  depth: number,
+  timeBudgetMs: number
+): ScoredXiangqiMove[] {
+  const oppSide: Side = aiSide === 'r' ? 'b' : 'r';
   const work = cloneXiangqiBoard(board);
   const legalMoves = orderMoves(getAllLegalMoves(work, aiSide));
-  if (legalMoves.length === 0) return null;
+  if (legalMoves.length === 0) return [];
 
-  if (difficulty === 'easy') {
-    // Evaluate 1 ply and pick among top 4 for playful variety
-    const scored = legalMoves.map((m) => {
-      const cap = work[m.toRow][m.toCol];
-      work[m.toRow][m.toCol] = m.piece;
-      work[m.fromRow][m.fromCol] = null;
-      const val = evaluateBoard(work, aiSide);
-      work[m.fromRow][m.fromCol] = m.piece;
-      work[m.toRow][m.toCol] = cap;
-      return { m, val };
-    });
-    scored.sort((a, b) => b.val - a.val);
-    const pool = scored.slice(0, Math.min(4, scored.length));
-    const chosen = pool[Math.floor(Math.random() * pool.length)].m;
-    const notation = formatXiangqiNotation(chosen);
-    return {
-      move: { ...chosen, notation },
-      reason: `入门程序走「${notation}」。`,
-    };
-  }
-
-  const depth = difficulty === 'hard' ? 3 : 2;
-  const timeBudgetMs = difficulty === 'hard' ? 1400 : 600;
   const deadline = performance.now() + timeBudgetMs;
-
-  let bestMove = legalMoves[0];
-  let bestScore = -Infinity;
+  const scored: ScoredXiangqiMove[] = [];
 
   for (const m of legalMoves) {
     const cap = work[m.toRow][m.toCol];
     work[m.toRow][m.toCol] = m.piece;
     work[m.fromRow][m.fromCol] = null;
 
-    const val = minimax(work, depth - 1, -Infinity, Infinity, false, aiSide, deadline);
+    const oppMoves = getAllLegalMoves(work, oppSide);
+    const isCheckmate = oppMoves.length === 0;
+    const givesCheck = isInCheck(work, oppSide);
+
+    let val: number;
+    if (isCheckmate) {
+      val = 1_000_000;
+    } else {
+      val = minimax(work, depth - 1, -Infinity, Infinity, false, aiSide, deadline);
+    }
 
     work[m.fromRow][m.fromCol] = m.piece;
     work[m.toRow][m.toCol] = cap;
 
-    // Slight tie-breaker jitter so games aren't identical
-    const jitter = (Math.random() - 0.5) * 4;
-    if (val + jitter > bestScore) {
-      bestScore = val + jitter;
-      bestMove = m;
-    }
+    scored.push({
+      move: m,
+      notation: formatXiangqiNotation(m),
+      score: val,
+      givesCheck,
+      isCheckmate,
+    });
   }
 
-  const notation = formatXiangqiNotation(bestMove);
-  const testBoard = cloneXiangqiBoard(board);
-  testBoard[bestMove.toRow][bestMove.toCol] = bestMove.piece;
-  testBoard[bestMove.fromRow][bestMove.fromCol] = null;
-  const givesCheck = isInCheck(testBoard, aiSide === 'r' ? 'b' : 'r');
+  scored.sort((a, b) => b.score - a.score);
+  return scored;
+}
 
-  let reason = `经 Alpha-Beta ${depth} 层搜索，走「${notation}」稳固阵型。`;
-  if (givesCheck) {
-    reason = `走「${notation}」发起将军，施加战术压力！`;
-  } else if (bestMove.captured) {
-    reason = `走「${notation}」得子占优，扩大子力优势。`;
+export function computeProgramXiangqiMove(
+  board: XiangqiBoard,
+  aiSide: Side,
+  difficulty: XiangqiDifficulty
+): { move: XiangqiMove; reason: string } | null {
+  const depth = difficulty === 'hard' ? 3 : difficulty === 'medium' ? 2 : 1;
+  const budget = difficulty === 'hard' ? 1400 : difficulty === 'medium' ? 650 : 200;
+  const ranked = rankXiangqiMoves(board, aiSide, depth, budget);
+  if (ranked.length === 0) return null;
+
+  if (difficulty === 'easy') {
+    const pool = ranked.slice(0, Math.min(4, ranked.length));
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    return {
+      move: { ...chosen.move, notation: chosen.notation },
+      reason: `入门程序走「${chosen.notation}」。`,
+    };
   }
 
-  return { move: { ...bestMove, notation }, reason };
+  const best = ranked[0];
+  let reason = `经 ${depth} 层战术搜索，走「${best.notation}」稳固阵型。`;
+  if (best.isCheckmate) {
+    reason = `走「${best.notation}」绝杀制胜！`;
+  } else if (best.givesCheck) {
+    reason = `走「${best.notation}」发起将军，施加战术压力！`;
+  } else if (best.move.captured) {
+    reason = `走「${best.notation}」得子占优，扩大子力优势。`;
+  }
+
+  return { move: { ...best.move, notation: best.notation }, reason };
 }
 
 export async function computeXiangqiMove(
@@ -227,8 +236,10 @@ export async function computeXiangqiMove(
   llmConfig: LLMConfig,
   recentNotations: string[]
 ): Promise<{ move: XiangqiMove; reason: string; byLLM: boolean; warning?: string } | null> {
-  const legalMoves = orderMoves(getAllLegalMoves(cloneXiangqiBoard(board), aiSide));
-  if (legalMoves.length === 0) return null;
+  const depth = useLLM ? 3 : difficulty === 'hard' ? 3 : difficulty === 'medium' ? 2 : 1;
+  const budget = useLLM ? 1000 : difficulty === 'hard' ? 1400 : 600;
+  const ranked = rankXiangqiMoves(board, aiSide, depth, budget);
+  if (ranked.length === 0) return null;
 
   if (!useLLM || !isLLMReady(llmConfig)) {
     const prog = computeProgramXiangqiMove(board, aiSide, difficulty);
@@ -236,28 +247,48 @@ export async function computeXiangqiMove(
     return { ...prog, byLLM: false };
   }
 
-  // Present numbered legal moves so the LLM focuses on strategy & never makes illegal moves
-  const moveOptions = legalMoves.slice(0, 45).map((m, idx) => {
-    const notation = formatXiangqiNotation(m);
-    const capText = m.captured ? ` [吃子]` : '';
-    return `${idx}: ${notation} (${m.fromRow},${m.fromCol}->${m.toRow},${m.toCol})${capText}`;
+  const best = ranked[0];
+  // Immediate checkmate: execute directly without risking LLM mistake
+  if (best.isCheckmate) {
+    return {
+      move: { ...best.move, notation: best.notation },
+      reason: `绝杀定音：「${best.notation}」！`,
+      byLLM: true,
+    };
+  }
+
+  // Only expose top non-blunder moves (within 150 centipawns of best) to LLM
+  const safeTop = ranked
+    .slice(0, 8)
+    .filter((item, idx) => idx === 0 || best.score - item.score <= 150);
+
+  const moveOptions = safeTop.map((item, idx) => {
+    const tags: string[] = [];
+    if (idx === 0) tags.push('引擎首选');
+    if (item.givesCheck) tags.push('将军');
+    if (item.move.captured) tags.push('吃子');
+    tags.push(`局势分:${item.score > 0 ? '+' : ''}${Math.round(item.score)}`);
+    return `${idx}: ${item.notation} [${tags.join(' | ')}]`;
   });
 
   const sideName = aiSide === 'r' ? '红方' : '黑方';
   const systemPrompt = `你是一位中国象棋特级大师，当前执${sideName}。
-请根据棋局形势、吃子价值、将军威胁与子力协调，从给出的【合法着法编号列表】中选择最优的一步。
-必须只输出 JSON 格式，不要输出任何额外文字：
-{"moveIndex": 0, "reason": "不超过25字的简短中文棋评"}`;
+你的行棋铁律：
+1. 绝不白送大子（车/马/炮），有绝杀或强先手必争；
+2. 兼顾出车占肋、马炮配合、兵卒渡河与九宫防守；
+3. 必须从下方【战术引擎严选的高分招法】中选择最优的一步（列表已剔除丢子漏杀昏招）。
+只输出严格 JSON，不要输出任何额外文字：
+{"moveIndex": 0, "reason": "不超过24字的精准象棋评注"}`;
 
   const userPrompt = `当前棋盘（0-4行为黑方半场，5-9行为红方半场）：
 ${formatXiangqiBoardForLLM(board)}
 
 最近招法：${recentNotations.slice(-10).join('、') || '开局'}
 
-合法着法编号列表：
+战术引擎严选招法（编号 0~${safeTop.length - 1}）：
 ${moveOptions.join('\n')}
 
-请选择最佳着法编号并输出 JSON：`;
+请选择最佳招法编号并输出 JSON：`;
 
   try {
     const raw = await callLLMChat(
@@ -266,7 +297,7 @@ ${moveOptions.join('\n')}
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
-      { temperature: Math.min(llmConfig.temperature, 0.5), maxTokens: 160, jsonMode: true }
+      { temperature: 0.25, maxTokens: 140, jsonMode: true }
     );
 
     const parsed = extractJSON<{ moveIndex?: number; reason?: string }>(raw);
@@ -275,13 +306,12 @@ ${moveOptions.join('\n')}
       typeof parsed.moveIndex === 'number' &&
       Number.isInteger(parsed.moveIndex) &&
       parsed.moveIndex >= 0 &&
-      parsed.moveIndex < Math.min(45, legalMoves.length)
+      parsed.moveIndex < safeTop.length
     ) {
-      const picked = legalMoves[parsed.moveIndex];
-      const notation = formatXiangqiNotation(picked);
+      const picked = safeTop[parsed.moveIndex];
       return {
-        move: { ...picked, notation },
-        reason: parsed.reason || `大模型选择「${notation}」。`,
+        move: { ...picked.move, notation: picked.notation },
+        reason: parsed.reason?.trim() || `走「${picked.notation}」，稳步施压。`,
         byLLM: true,
       };
     }
@@ -290,10 +320,9 @@ ${moveOptions.join('\n')}
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     if (llmConfig.fallbackToProgramAI) {
-      const prog = computeProgramXiangqiMove(board, aiSide, difficulty);
-      if (!prog) return null;
       return {
-        ...prog,
+        move: { ...best.move, notation: best.notation },
+        reason: `走「${best.notation}」。`,
         byLLM: false,
         warning: `大模型回退至程序 AI：${msg}`,
       };

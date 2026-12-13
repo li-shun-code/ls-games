@@ -21,68 +21,127 @@ const DIRS = [
 function scoreLine(count: number, openEnds: number): number {
   if (count >= 5) return 1_000_000;
   if (count === 4) {
-    if (openEnds === 2) return 120_000;
-    if (openEnds === 1) return 18_000;
+    if (openEnds === 2) return 140_000;
+    if (openEnds === 1) return 22_000;
   }
   if (count === 3) {
-    if (openEnds === 2) return 14_000;
-    if (openEnds === 1) return 1_600;
+    if (openEnds === 2) return 18_000;
+    if (openEnds === 1) return 1_800;
   }
   if (count === 2) {
-    if (openEnds === 2) return 900;
-    if (openEnds === 1) return 120;
+    if (openEnds === 2) return 1_000;
+    if (openEnds === 1) return 140;
   }
-  if (count === 1 && openEnds === 2) return 25;
+  if (count === 1 && openEnds === 2) return 28;
   return 0;
 }
 
-/** Evaluates placing `stone` at `(row, col)` locally across all 4 axes */
+/**
+ * Evaluates placing `stone` at `(row, col)` locally across all 4 axes,
+ * including both contiguous runs and 1-gap patterns (跳冲四 / 跳活三).
+ */
 function evaluatePoint(board: Stone[][], row: number, col: number, stone: PlayerStone): number {
   let total = 0;
   let openThrees = 0;
   let fours = 0;
+  let openFours = 0;
 
   for (const [dr, dc] of DIRS) {
-    let count = 1;
-    let openEnds = 0;
-
-    // Positive direction
+    // Contiguous stones in + and - directions
+    let posCount = 0;
     let r = row + dr;
     let c = col + dc;
     while (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] === stone) {
-      count++;
+      posCount++;
       r += dr;
       c += dc;
     }
-    if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] === 0) {
-      openEnds++;
+    const posOpen = r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] === 0;
+    // Check 1-gap extension on + side (e.g. X X . X)
+    let posGapExt = 0;
+    let posGapOpenAfter = false;
+    if (posOpen) {
+      let gr = r + dr;
+      let gc = c + dc;
+      while (gr >= 0 && gr < BOARD_SIZE && gc >= 0 && gc < BOARD_SIZE && board[gr][gc] === stone) {
+        posGapExt++;
+        gr += dr;
+        gc += dc;
+      }
+      if (posGapExt > 0 && gr >= 0 && gr < BOARD_SIZE && gc >= 0 && gc < BOARD_SIZE && board[gr][gc] === 0) {
+        posGapOpenAfter = true;
+      }
     }
 
-    // Negative direction
+    let negCount = 0;
     r = row - dr;
     c = col - dc;
     while (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] === stone) {
-      count++;
+      negCount++;
       r -= dr;
       c -= dc;
     }
-    if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] === 0) {
-      openEnds++;
+    const negOpen = r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] === 0;
+    // Check 1-gap extension on - side
+    let negGapExt = 0;
+    let negGapOpenAfter = false;
+    if (negOpen) {
+      let gr = r - dr;
+      let gc = c - dc;
+      while (gr >= 0 && gr < BOARD_SIZE && gc >= 0 && gc < BOARD_SIZE && board[gr][gc] === stone) {
+        negGapExt++;
+        gr -= dr;
+        gc -= dc;
+      }
+      if (negGapExt > 0 && gr >= 0 && gr < BOARD_SIZE && gc >= 0 && gc < BOARD_SIZE && board[gr][gc] === 0) {
+        negGapOpenAfter = true;
+      }
     }
 
-    if (count === 4 && openEnds >= 1) fours++;
-    if (count === 3 && openEnds === 2) openThrees++;
-    total += scoreLine(count, openEnds);
+    const count = 1 + posCount + negCount;
+    const openEnds = (posOpen ? 1 : 0) + (negOpen ? 1 : 0);
+
+    if (count >= 5) {
+      total += 1_200_000;
+    } else if (count === 4 && openEnds === 2) {
+      openFours++;
+      fours++;
+      total += scoreLine(4, 2);
+    } else if (count === 4 && openEnds === 1) {
+      fours++;
+      total += scoreLine(4, 1);
+    } else {
+      // Check gapped four (跳冲四): total 4 stones with 1 empty gap inside
+      const gappedFourPos = posGapExt > 0 && count + posGapExt >= 4;
+      const gappedFourNeg = negGapExt > 0 && count + negGapExt >= 4;
+      if (gappedFourPos || gappedFourNeg) {
+        fours++;
+        total += 19_000;
+      } else if (count === 3 && openEnds === 2) {
+        openThrees++;
+        total += scoreLine(3, 2);
+      } else if (
+        (posGapExt > 0 && count + posGapExt === 3 && negOpen && posGapOpenAfter) ||
+        (negGapExt > 0 && count + negGapExt === 3 && posOpen && negGapOpenAfter)
+      ) {
+        // 跳活三 (e.g. . X . X X .)
+        openThrees++;
+        total += 13_500;
+      } else {
+        total += scoreLine(count, openEnds);
+      }
+    }
   }
 
-  // Combo bonuses (double three, four-three)
-  if (fours >= 2) total += 150_000;
-  else if (fours >= 1 && openThrees >= 1) total += 95_000;
-  else if (openThrees >= 2) total += 45_000;
+  // Combo bonuses (double four, four-three, double three)
+  if (openFours >= 1) total += 180_000;
+  else if (fours >= 2) total += 170_000;
+  else if (fours >= 1 && openThrees >= 1) total += 130_000;
+  else if (openThrees >= 2) total += 65_000;
 
   // Mild center preference
   const centerDist = Math.abs(row - 7) + Math.abs(col - 7);
-  total += Math.max(0, 14 - centerDist) * 4;
+  total += Math.max(0, 14 - centerDist) * 5;
 
   return total;
 }
@@ -92,14 +151,12 @@ function evaluateBoard(board: Stone[][], aiStone: PlayerStone): number {
   let aiScore = 0;
   let oppScore = 0;
 
-  // Scan all 4 directions for runs
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const cell = board[r][c];
       if (cell === 0) continue;
 
       for (const [dr, dc] of DIRS) {
-        // Only start from the beginning of a contiguous run
         const pr = r - dr;
         const pc = c - dc;
         if (pr >= 0 && pr < BOARD_SIZE && pc >= 0 && pc < BOARD_SIZE && board[pr][pc] === cell) {
@@ -130,8 +187,8 @@ function evaluateBoard(board: Stone[][], aiStone: PlayerStone): number {
     }
   }
 
-  // Slight defensive weight so AI respects opponent threats
-  return aiScore - oppScore * 1.15;
+  // Defensive weight so AI strongly respects opponent threats
+  return aiScore - oppScore * 1.18;
 }
 
 /** Returns a normalized advantage percentage (0..100) for `perspectiveStone` */
@@ -144,19 +201,27 @@ export function evaluateGomokuAdvantage(
   return Math.round(50 + scaled * 48);
 }
 
+interface CandidateMove {
+  row: number;
+  col: number;
+  priority: number;
+  atk: number;
+  def: number;
+}
+
 function getCandidateMoves(
   board: Stone[][],
   aiStone: PlayerStone,
   limit: number
-): { row: number; col: number; priority: number }[] {
+): CandidateMove[] {
   const oppStone: PlayerStone = aiStone === 1 ? 2 : 1;
   const hasAnyStone = board.some((row) => row.some((cell) => cell !== 0));
   if (!hasAnyStone) {
-    return [{ row: 7, col: 7, priority: 100 }];
+    return [{ row: 7, col: 7, priority: 100, atk: 100, def: 0 }];
   }
 
   const visited = new Uint8Array(BOARD_SIZE * BOARD_SIZE);
-  const candidates: { row: number; col: number; priority: number }[] = [];
+  const candidates: CandidateMove[] = [];
 
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
@@ -176,7 +241,9 @@ function getCandidateMoves(
           candidates.push({
             row: nr,
             col: nc,
-            priority: Math.max(atk, def * 1.08) + Math.min(atk, def) * 0.35,
+            atk,
+            def,
+            priority: Math.max(atk, def * 1.1) + Math.min(atk, def) * 0.38,
           });
         }
       }
@@ -194,10 +261,11 @@ function minimax(
   beta: number,
   maximizing: boolean,
   aiStone: PlayerStone,
-  branchLimit: number
+  branchLimit: number,
+  deadline: number
 ): number {
   const oppStone: PlayerStone = aiStone === 1 ? 2 : 1;
-  if (depth === 0) {
+  if (depth === 0 || performance.now() > deadline) {
     return evaluateBoard(board, aiStone);
   }
 
@@ -215,7 +283,7 @@ function minimax(
       if (checkWin(board, move.row, move.col, aiStone)) {
         val = 10_000_000 + depth * 1000;
       } else {
-        val = minimax(board, depth - 1, alpha, beta, false, aiStone, branchLimit);
+        val = minimax(board, depth - 1, alpha, beta, false, aiStone, branchLimit, deadline);
       }
       board[move.row][move.col] = 0;
 
@@ -232,7 +300,7 @@ function minimax(
       if (checkWin(board, move.row, move.col, oppStone)) {
         val = -10_000_000 - depth * 1000;
       } else {
-        val = minimax(board, depth - 1, alpha, beta, true, aiStone, branchLimit);
+        val = minimax(board, depth - 1, alpha, beta, true, aiStone, branchLimit, deadline);
       }
       board[move.row][move.col] = 0;
 
@@ -244,96 +312,161 @@ function minimax(
   }
 }
 
+interface EvaluatedMove {
+  row: number;
+  col: number;
+  label: string;
+  score: number;
+  tag: string;
+  forced?: 'win' | 'block_win' | 'open_four' | 'block_open_four';
+}
+
+/** Runs tactical & Alpha-Beta analysis to produce ranked, annotated top moves */
+function analyzeTopMoves(
+  board: Stone[][],
+  aiStone: PlayerStone,
+  difficulty: GomokuDifficulty
+): EvaluatedMove[] {
+  const oppStone: PlayerStone = aiStone === 1 ? 2 : 1;
+  const work = board.map((r) => [...r]);
+  const candidates = getCandidateMoves(
+    work,
+    aiStone,
+    difficulty === 'hard' ? 16 : difficulty === 'medium' ? 12 : 10
+  );
+  if (candidates.length === 0) {
+    return [{ row: 7, col: 7, label: 'H8', score: 0, tag: '天元开局' }];
+  }
+
+  // 1. Immediate win (5-in-a-row)
+  const winMoves: EvaluatedMove[] = [];
+  for (const cand of candidates) {
+    work[cand.row][cand.col] = aiStone;
+    if (checkWin(work, cand.row, cand.col, aiStone)) {
+      winMoves.push({
+        row: cand.row,
+        col: cand.col,
+        label: coordToLabel(cand.row, cand.col),
+        score: 20_000_000,
+        tag: '一步成五绝杀！',
+        forced: 'win',
+      });
+    }
+    work[cand.row][cand.col] = 0;
+  }
+  if (winMoves.length > 0) return winMoves;
+
+  // 2. Mandatory block (opponent wins in 1)
+  const blockWinMoves: EvaluatedMove[] = [];
+  for (const cand of candidates) {
+    work[cand.row][cand.col] = oppStone;
+    if (checkWin(work, cand.row, cand.col, oppStone)) {
+      blockWinMoves.push({
+        row: cand.row,
+        col: cand.col,
+        label: coordToLabel(cand.row, cand.col),
+        score: 15_000_000 + cand.atk,
+        tag: '必堵！对手冲四成五点',
+        forced: 'block_win',
+      });
+    }
+    work[cand.row][cand.col] = 0;
+  }
+  if (blockWinMoves.length > 0) {
+    blockWinMoves.sort((a, b) => b.score - a.score);
+    return blockWinMoves;
+  }
+
+  // 3. Own winning open-four / double-four / four-three
+  const lethalAtk = candidates.filter((c) => c.atk >= 130_000);
+  if (lethalAtk.length > 0) {
+    return lethalAtk.slice(0, 3).map((c) => ({
+      row: c.row,
+      col: c.col,
+      label: coordToLabel(c.row, c.col),
+      score: 12_000_000 + c.atk,
+      tag: '活四/冲四活三必胜攻势',
+      forced: 'open_four',
+    }));
+  }
+
+  // 4. Must defend opponent open-four / four-three threat
+  const lethalDef = candidates.filter((c) => c.def >= 130_000);
+  if (lethalDef.length > 0) {
+    return lethalDef.slice(0, 3).map((c) => ({
+      row: c.row,
+      col: c.col,
+      label: coordToLabel(c.row, c.col),
+      score: 10_000_000 + c.def + c.atk * 0.5,
+      tag: '紧急防守对手活四/双杀点',
+      forced: 'block_open_four',
+    }));
+  }
+
+  // 5. Alpha-Beta search for strategic moves
+  const depth = difficulty === 'hard' ? 4 : difficulty === 'medium' ? 3 : 2;
+  const branchLimit = difficulty === 'hard' ? 10 : 8;
+  const deadline = performance.now() + (difficulty === 'hard' ? 900 : 450);
+
+  const evaluated: EvaluatedMove[] = candidates.slice(0, branchLimit).map((cand) => {
+    work[cand.row][cand.col] = aiStone;
+    const score = minimax(work, depth - 1, -Infinity, Infinity, false, aiStone, branchLimit, deadline);
+    work[cand.row][cand.col] = 0;
+
+    let tag = '攻守兼顾要点';
+    if (cand.atk >= 60_000) tag = '双活三强攻点';
+    else if (cand.def >= 60_000) tag = '封堵对手双活三';
+    else if (cand.atk >= 18_000 && cand.def >= 18_000) tag = '攻防一体要害';
+    else if (cand.atk >= 18_000) tag = '构成冲四/活三进攻';
+    else if (cand.def >= 18_000) tag = '拦截对手活三/冲四';
+
+    return {
+      row: cand.row,
+      col: cand.col,
+      label: coordToLabel(cand.row, cand.col),
+      score,
+      tag,
+    };
+  });
+
+  evaluated.sort((a, b) => b.score - a.score);
+  return evaluated;
+}
+
 export function computeProgramGomokuMove(
   board: Stone[][],
   aiStone: PlayerStone,
   difficulty: GomokuDifficulty
 ): { row: number; col: number; reason: string } {
-  const oppStone: PlayerStone = aiStone === 1 ? 2 : 1;
-  const work = board.map((r) => [...r]);
-
-  const candidates = getCandidateMoves(
-    work,
-    aiStone,
-    difficulty === 'hard' ? 14 : difficulty === 'medium' ? 12 : 10
-  );
-  if (candidates.length === 0) {
+  const evaluated = analyzeTopMoves(board, aiStone, difficulty);
+  if (evaluated.length === 0) {
     return { row: 7, col: 7, reason: '天元开局，稳占中腹。' };
   }
-  if (candidates.length === 1) {
+
+  const top = evaluated[0];
+  if (top.forced) {
     return {
-      row: candidates[0].row,
-      col: candidates[0].col,
-      reason: '落子天元，控制全局。',
+      row: top.row,
+      col: top.col,
+      reason: `${top.label}：${top.tag}`,
     };
   }
 
-  // 1. Immediate win check
-  for (const cand of candidates) {
-    work[cand.row][cand.col] = aiStone;
-    const win = checkWin(work, cand.row, cand.col, aiStone);
-    work[cand.row][cand.col] = 0;
-    if (win) {
-      return {
-        row: cand.row,
-        col: cand.col,
-        reason: `发现必胜五连点 ${coordToLabel(cand.row, cand.col)}，直接终结对局。`,
-      };
-    }
-  }
-
-  // 2. Immediate block opponent win
-  for (const cand of candidates) {
-    work[cand.row][cand.col] = oppStone;
-    const oppWin = checkWin(work, cand.row, cand.col, oppStone);
-    work[cand.row][cand.col] = 0;
-    if (oppWin) {
-      return {
-        row: cand.row,
-        col: cand.col,
-        reason: `封堵对手在 ${coordToLabel(cand.row, cand.col)} 的冲四/成五威胁。`,
-      };
-    }
-  }
-
-  // 3. Easy mode: greedy with slight variety
   if (difficulty === 'easy') {
-    const topK = candidates.slice(0, Math.min(3, candidates.length));
-    const picked = topK[Math.floor(Math.random() * topK.length)];
+    const pool = evaluated.slice(0, Math.min(3, evaluated.length));
+    const picked = pool[Math.floor(Math.random() * pool.length)];
     return {
       row: picked.row,
       col: picked.col,
-      reason: `入门程序评估后选择 ${coordToLabel(picked.row, picked.col)}。`,
+      reason: `入门程序落子 ${picked.label}（${picked.tag}）。`,
     };
   }
 
-  // 4. Alpha-Beta Minimax
-  const depth = difficulty === 'hard' ? 3 : 2;
-  const branchLimit = difficulty === 'hard' ? 10 : 8;
-
-  let bestMove = candidates[0];
-  let bestScore = -Infinity;
-
-  for (const cand of candidates.slice(0, branchLimit)) {
-    work[cand.row][cand.col] = aiStone;
-    const score = minimax(work, depth - 1, -Infinity, Infinity, false, aiStone, branchLimit);
-    work[cand.row][cand.col] = 0;
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestMove = cand;
-    }
-  }
-
-  const label = coordToLabel(bestMove.row, bestMove.col);
-  const tacticHint =
-    bestScore > 50_000
-      ? `发起强攻，在 ${label} 构造高威胁棋形。`
-      : bestScore < -30_000
-      ? `局势吃紧，于 ${label} 重点防守反击。`
-      : `经 Alpha-Beta ${depth} 层搜索，落子 ${label} 兼顾攻守平衡。`;
-
-  return { row: bestMove.row, col: bestMove.col, reason: tacticHint };
+  return {
+    row: top.row,
+    col: top.col,
+    reason: `落子 ${top.label}（${top.tag}）。`,
+  };
 }
 
 export async function computeGomokuMove(
@@ -344,31 +477,55 @@ export async function computeGomokuMove(
   llmConfig: LLMConfig,
   recentMoves: string[]
 ): Promise<{ row: number; col: number; reason: string; byLLM: boolean; warning?: string }> {
+  const evaluated = analyzeTopMoves(board, aiStone, useLLM ? 'hard' : difficulty);
+  const best = evaluated[0];
+
   if (!useLLM || !isLLMReady(llmConfig)) {
     const prog = computeProgramGomokuMove(board, aiStone, difficulty);
     return { ...prog, byLLM: false };
   }
 
-  // Provide top candidate hints to help the LLM avoid spatial blind spots while letting it choose freely
-  const topCandidates = getCandidateMoves(board, aiStone, 10).map((c) =>
-    coordToLabel(c.row, c.col)
-  );
+  // Zero-blunder tactical guard: immediate win or mandatory single-point block is executed without risking LLM hallucination
+  if (best.forced && evaluated.length === 1) {
+    return {
+      row: best.row,
+      col: best.col,
+      reason: `战术锁定 ${best.label}：${best.tag}`,
+      byLLM: true,
+    };
+  }
+
+  // Filter candidate list to high-quality moves (never allow a blunder that drops far behind the best move)
+  const topCandidates = evaluated.slice(0, 6).filter((m, idx) => {
+    if (idx === 0) return true;
+    if (best.forced) return !!m.forced;
+    return best.score - m.score <= 25_000;
+  });
+
   const stoneName = aiStone === 1 ? '黑棋 (X)' : '白棋 (O)';
   const oppName = aiStone === 1 ? '白棋 (O)' : '黑棋 (X)';
 
-  const systemPrompt = `你是一位精通五子棋的棋手。棋盘为 15x15，列从左到右为 A-O，行从下到上为 1-15（顶部为15行，底部为1行）。
-你执 ${stoneName}，对手执 ${oppName}。
-请仔细检查活三、冲四、活四与防守要点，选择一个当前为空（'.'）的合法落子坐标。
-必须只输出 JSON 格式，不要输出任何额外文字：
-{"coord": "H8", "reason": "不超过25字的简短中文着法解析"}`;
+  const candidateLines = topCandidates
+    .map((m, i) => `${i + 1}. ${m.label} —— ${m.tag}${i === 0 ? ' [引擎首选]' : ''}`)
+    .join('\n');
 
-  const userPrompt = `当前棋盘状态：
+  const systemPrompt = `你是一位五子棋九段职业棋手，当前执${stoneName}，对手执${oppName}。
+你的决策铁律（严格按优先级执行）：
+1. 我方能一步成五必下；对手有冲四/成五点必堵；
+2. 优先抢占活四、冲四活三、双活三等必杀攻势，同时绝不漏防对手的活三与双杀；
+3. 必须从下方【战术引擎严选候选点】中选择一个最合理落子（不要自己臆造不在候选列表中的偏僻坐标）。
+只输出严格 JSON，不要输出任何额外文字：
+{"coord": "H8", "reason": "不超过24字的精准棋理点评"}`;
+
+  const userPrompt = `当前棋盘（列A-O，行1-15）：
 ${formatBoardForLLM(board)}
 
 最近着法：${recentMoves.slice(-10).join(' -> ') || '开局第一手'}
-局部活跃候选点参考：${topCandidates.join(', ')}
 
-请输出你的下一步落子 JSON：`;
+战术引擎严选候选点（已过滤漏防与失误点）：
+${candidateLines}
+
+请从中选出最佳落子并输出 JSON：`;
 
   try {
     const raw = await callLLMChat(
@@ -377,31 +534,28 @@ ${formatBoardForLLM(board)}
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
-      { temperature: Math.min(llmConfig.temperature, 0.5), maxTokens: 160, jsonMode: true }
+      { temperature: 0.25, maxTokens: 140, jsonMode: true }
     );
 
-    const parsed = extractJSON<{ coord?: string; row?: number; col?: number; reason?: string }>(
-      raw
-    );
-    let target: { row: number; col: number } | null = null;
-    if (parsed?.coord) {
-      target = labelToCoord(parsed.coord);
-    } else if (
-      typeof parsed?.row === 'number' &&
-      typeof parsed?.col === 'number' &&
-      parsed.row >= 0 &&
-      parsed.row < BOARD_SIZE &&
-      parsed.col >= 0 &&
-      parsed.col < BOARD_SIZE
-    ) {
-      target = { row: parsed.row, col: parsed.col };
-    }
+    const parsed = extractJSON<{ coord?: string; reason?: string }>(raw);
+    const target = parsed?.coord ? labelToCoord(parsed.coord) : null;
 
     if (target && board[target.row][target.col] === 0) {
+      // Verify the LLM picked from our safe high-value candidate set (prevents spatial hallucinations!)
+      const matched = topCandidates.find((c) => c.row === target.row && c.col === target.col);
+      if (matched) {
+        return {
+          row: matched.row,
+          col: matched.col,
+          reason: parsed?.reason?.trim() || `${matched.label}：${matched.tag}`,
+          byLLM: true,
+        };
+      }
+      // If LLM hallucinated a blunder outside safe candidates, enforce engine's best move
       return {
-        row: target.row,
-        col: target.col,
-        reason: parsed?.reason || `大模型选择落子 ${coordToLabel(target.row, target.col)}。`,
+        row: best.row,
+        col: best.col,
+        reason: `${best.label}：${best.tag}`,
         byLLM: true,
       };
     }
@@ -410,9 +564,10 @@ ${formatBoardForLLM(board)}
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     if (llmConfig.fallbackToProgramAI) {
-      const fallback = computeProgramGomokuMove(board, aiStone, difficulty);
       return {
-        ...fallback,
+        row: best.row,
+        col: best.col,
+        reason: `${best.label}：${best.tag}`,
         byLLM: false,
         warning: `大模型回退至程序 AI：${msg}`,
       };

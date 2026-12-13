@@ -8,28 +8,41 @@ import {
   mustPlayCountess,
 } from './engine';
 
+function getRemainingCardCounts(state: LLState, actorId: number): { val: LLCardValue; rem: number }[] {
+  const actor = state.players[actorId];
+  const seen: Record<number, number> = {};
+  state.players.forEach((p) =>
+    p.discards.forEach((d) => {
+      seen[d] = (seen[d] ?? 0) + 1;
+    })
+  );
+  actor.hand.forEach((h) => {
+    seen[h] = (seen[h] ?? 0) + 1;
+  });
+
+  return ([1, 2, 3, 4, 5, 6, 7, 8] as LLCardValue[])
+    .map((v) => ({ val: v, rem: Math.max(0, LL_CARDS[v].count - (seen[v] ?? 0)) }))
+    .filter((x) => x.rem > 0);
+}
+
 export function chooseProgramLoveLetterAction(state: LLState): LLPlayAction {
   const actor = state.players[state.turn];
   const [c0, c1] = actor.hand;
 
-  // 1. Mandatory Countess rule
   if (mustPlayCountess(actor.hand)) {
     return { cardIndex: c0 === 7 ? 0 : 1 };
   }
 
-  // 2. Never willingly play Princess (8)
   let cardIndex: 0 | 1;
   if (c0 === 8) cardIndex = 1;
   else if (c1 === 8) cardIndex = 0;
   else if (c0 === 4 || c1 === 4) {
-    // Handmaid is great protection
     cardIndex = c0 === 4 ? 0 : 1;
   } else if (c0 === 1 || c1 === 1) {
     cardIndex = c0 === 1 ? 0 : 1;
   } else if (c0 === 2 || c1 === 2) {
     cardIndex = c0 === 2 ? 0 : 1;
   } else {
-    // Play lower card to keep higher card for showdown
     cardIndex = c0 <= c1 ? 0 : 1;
   }
 
@@ -39,10 +52,8 @@ export function chooseProgramLoveLetterAction(state: LLState): LLPlayAction {
 
   if (targets.length === 0) return { cardIndex };
 
-  // Prefer targeting players with most hearts or known cards
   let targetId = targets[0];
   if (played === 1) {
-    // Guard: check if we know anyone's card in aiMemory
     const knownTarget = targets.find((tid) => {
       const m = state.aiMemory[tid];
       return m !== null && m !== undefined && m !== 1;
@@ -55,19 +66,8 @@ export function chooseProgramLoveLetterAction(state: LLState): LLPlayAction {
       };
     }
 
-    // Card counting: guess highest-frequency remaining non-Guard card
-    const seenCounts: Record<number, number> = {};
-    state.players.forEach((p) =>
-      p.discards.forEach((d) => {
-        seenCounts[d] = (seenCounts[d] ?? 0) + 1;
-      })
-    );
-    seenCounts[played] = (seenCounts[played] ?? 0) + 1;
-    seenCounts[kept] = (seenCounts[kept] ?? 0) + 1;
-
-    const candidates: { val: LLCardValue; rem: number }[] = ([2, 3, 4, 5, 6, 7, 8] as LLCardValue[])
-      .map((v) => ({ val: v, rem: LL_CARDS[v].count - (seenCounts[v] ?? 0) }))
-      .filter((x) => x.rem > 0)
+    const candidates = getRemainingCardCounts(state, actor.id)
+      .filter((x) => x.val !== 1)
       .sort((a, b) => b.rem - a.rem || b.val - a.val);
 
     targetId = [...targets].sort((a, b) => state.players[b].hearts - state.players[a].hearts)[0];
@@ -79,7 +79,6 @@ export function chooseProgramLoveLetterAction(state: LLState): LLPlayAction {
   }
 
   if (played === 5) {
-    // Prince: if we know someone holds Princess (8), snipe them!
     const princessHolder = targets.find((tid) => tid !== actor.id && state.aiMemory[tid] === 8);
     if (princessHolder !== undefined) {
       return { cardIndex, targetId: princessHolder };
@@ -89,7 +88,6 @@ export function chooseProgramLoveLetterAction(state: LLState): LLPlayAction {
   }
 
   if (played === 3 && kept <= 2) {
-    // Avoid Baron if holding low card and another play exists
     const otherIdx: 0 | 1 = cardIndex === 0 ? 1 : 0;
     if (actor.hand[otherIdx] !== 8) {
       const altCard = actor.hand[otherIdx];
@@ -114,21 +112,54 @@ export async function chooseLoveLetterAIAction(
   if (mustPlayCountess(actor.hand)) return prog;
 
   const [c0, c1] = actor.hand;
-  const aliveOthers = state.players
-    .filter((p) => p.id !== actor.id && p.alive && !p.protected)
-    .map((p) => `${p.id}号:${p.name}(已弃:${p.discards.map((d) => LL_CARDS[d].name).join('/') || '无'})`);
+  const remList = getRemainingCardCounts(state, actor.id)
+    .map((x) => `${LL_CARDS[x.val].name}(${x.val})×${x.rem}`)
+    .join('、');
 
-  const prompt = `你是桌游《情书(Love Letter)》玩家 ${actor.name}。
-你手上有两张牌：0号牌【${LL_CARDS[c0].name}(${c0})】、1号牌【${LL_CARDS[c1].name}(${c1})】。
-可指定目标：${aliveOthers.join('；') || '无（均受保护）'}。
-请决定打出哪张牌(cardIndex为0或1)、目标id(targetId)、若打侍卫(1)则给guardGuess(2~8)。切忌主动打公主(8)。
-只返回 JSON：{"cardIndex":0,"targetId":0,"guardGuess":3}`;
+  const knownMemories = Object.entries(state.aiMemory)
+    .filter(([tid, val]) => {
+      const p = state.players[Number(tid)];
+      return p && p.alive && !p.protected && val !== null && val !== undefined && Number(tid) !== actor.id;
+    })
+    .map(([tid, val]) => `${state.players[Number(tid)].name}(${tid}号)已知底牌为【${LL_CARDS[val!].name}(${val})】`);
+
+  const playersSummary = state.players
+    .filter((p) => p.id !== actor.id)
+    .map(
+      (p) =>
+        `${p.id}号:${p.name}[${!p.alive ? '已出局' : p.protected ? '侍女免疫' : '可指定'}|爱心:${p.hearts}/${state.targetHearts}|弃牌:${
+          p.discards.map((d) => `${LL_CARDS[d].name}(${d})`).join('/') || '无'
+        }]`
+    )
+    .join('\n');
+
+  const systemPrompt = `你是桌游《情书(Love Letter)》记牌推理大师「${actor.name}」。
+博弈铁律：
+1. 绝对不要主动打出公主(8)自杀；
+2. 若你已知某位可指定玩家的底牌（非侍卫1），手上有侍卫(1)必直接狙击！若已知对方拿公主(8)，手上有王子(5)必逼其弃牌淘汰！
+3. 手上有男爵(3)时，若另一张保留牌点数≤2，千万别轻易打男爵拼点送死；
+4. 用侍卫(1)盲猜时，只猜【未知剩余牌表】中确实还存在的牌（绝不猜已经全部出完的牌！），优先针对爱心数领先的对手。
+只输出严格 JSON：{"cardIndex":0或1,"targetId":目标id数字,"guardGuess":2到8的数字}`;
+
+  const userPrompt = `第 ${state.round} 轮，牌库剩 ${state.deck.length} 张。最近事件：${state.lastAction}
+你的两张手牌：
+- cardIndex=0：【${LL_CARDS[c0].name}(${c0})】(${LL_CARDS[c0].shortDesc})
+- cardIndex=1：【${LL_CARDS[c1].name}(${c1})】(${LL_CARDS[c1].shortDesc})
+${knownMemories.length > 0 ? `\n你的情报记忆：${knownMemories.join('；')}` : ''}
+未知剩余牌统计（不含你手牌与明面弃牌）：${remList}
+其他玩家状态：
+${playersSummary}
+
+请输出最优出牌 JSON：`;
 
   try {
     const raw = await callLLMChat(
       llmConfig,
-      [{ role: 'user', content: prompt }],
-      { temperature: 0.35, maxTokens: 90, jsonMode: true }
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      { temperature: 0.2, maxTokens: 100, jsonMode: true }
     );
     const parsed = extractJSON<{ cardIndex?: number; targetId?: number; guardGuess?: number }>(raw);
     const ci: 0 | 1 = parsed?.cardIndex === 1 ? 1 : 0;

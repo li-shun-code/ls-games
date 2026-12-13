@@ -100,6 +100,7 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
     let cancelled = false;
     setAiBusy(true);
 
+    const aiDelay = 1900 + Math.floor(Math.random() * 400);
     const timer = setTimeout(async () => {
       try {
         const action = await chooseLoveLetterAIAction(state, llmConfig, effectiveLLM);
@@ -109,7 +110,7 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
       } finally {
         if (!cancelled) setAiBusy(false);
       }
-    }, 850);
+    }, aiDelay);
 
     return () => {
       cancelled = true;

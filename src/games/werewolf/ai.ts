@@ -14,7 +14,7 @@ export interface WerewolfAIContext {
   seerChecks: SeerCheck[];
   witchAntidoteAvailable: boolean;
   witchPoisonAvailable: boolean;
-  suspicion: Record<number, number>; // seat -> public suspicion score
+  suspicion: Record<number, number>;
   lastNightDeadSeats: number[];
 }
 
@@ -27,7 +27,7 @@ function getAliveOthers(players: Player[], excludeSeat?: number): Player[] {
 }
 
 /** Build a compact public transcript for LLM prompts */
-function summarizePublicLogs(logs: LogEntry[], maxLines = 18): string {
+function summarizePublicLogs(logs: LogEntry[], maxLines = 24): string {
   const relevant = logs
     .filter((l) => l.channel === 'public' || l.channel === 'system')
     .slice(-maxLines);
@@ -37,34 +37,48 @@ function summarizePublicLogs(logs: LogEntry[], maxLines = 18): string {
     .join('\n');
 }
 
-function buildPrivateRoleBrief(
-  actor: Player,
-  ctx: WerewolfAIContext
-): string {
+function buildPrivateRoleBrief(actor: Player, ctx: WerewolfAIContext): string {
   const roleInfo = ROLE_INFO[actor.role];
   const lines = [
-    `你是 ${actor.seat} 号玩家「${actor.name}」，性格风格：${actor.personality}。`,
-    `你的真实身份是：【${roleInfo.name}】（${roleInfo.camp === 'wolf' ? '狼人阵营' : '好人阵营'}）。`,
-    `技能说明：${roleInfo.desc}`,
+    `你是高阶狼人杀玩家，座位 ${actor.seat}号「${actor.name}」，性格风格：${actor.personality}。`,
+    `你的真实底牌：【${roleInfo.name}】（${roleInfo.camp === 'wolf' ? '狼人阵营' : '好人阵营'}）。`,
+    `技能：${roleInfo.desc}`,
   ];
 
   if (actor.role === 'werewolf') {
     const mates = ctx.players
       .filter((p) => p.role === 'werewolf' && p.seat !== actor.seat)
-      .map((p) => `${p.seat}号(${p.name}${p.alive ? '' : '-已出局'})`);
-    lines.push(`你的狼队友：${mates.join('、') || '无'}。绝对不要暴露自己和队友的狼人身份！`);
+      .map((p) => `${p.seat}号(${p.name}${p.alive ? '·存活' : '·已出局'})`);
+    lines.push(`你的狼队友：${mates.join('、') || '无'}。`);
+    lines.push(
+      `【狼人高阶战术】：绝不暴露狼人身份；避免无脑互踩存活队友，要找好人发言里的逻辑破绽带节奏抗推；若无人跳预言家可考虑悍跳发金水/查杀抢话语权，若真预言家已起跳可打其逻辑漏洞或煽动平民站错边。`
+    );
   } else if (actor.role === 'seer') {
     if (ctx.seerChecks.length > 0) {
       const checks = ctx.seerChecks
         .map((c) => `第${c.day}夜查验 ${c.targetSeat}号 = ${c.isWolf ? '狼人(查杀)' : '好人(金水)'}`)
         .join('；');
-      lines.push(`你的查验记录：${checks}。`);
+      lines.push(`你的真实查验记录：${checks}。`);
     }
+    lines.push(
+      `【预言家高阶战术】：必须清晰报出每晚查验结果（金水/查杀）并留警徽流，带队全票出查杀；若有人对跳预言家，直接指出对方是悍跳狼，对比双方发言诚意与视角争取好人站边。`
+    );
   } else if (actor.role === 'witch') {
     lines.push(
       `药水状态：解药(${ctx.witchAntidoteAvailable ? '可用' : '已用'})，毒药(${
         ctx.witchPoisonAvailable ? '可用' : '已用'
       })。`
+    );
+    lines.push(
+      `【女巫高阶战术】：前期尽量隐藏身份避免被首刀，结合昨晚平安夜/倒牌信息暗中带队；若关键轮次需要拍身份排狼坑，可果断亮明银水与毒药威慑。`
+    );
+  } else if (actor.role === 'hunter') {
+    lines.push(
+      `【猎人高阶战术】：前期藏好底牌表水像民，重点盘出发言划水、逻辑前后矛盾或跟风冲票的狼人，关键时刻亮枪带队。`
+    );
+  } else {
+    lines.push(
+      `【平民高阶战术】：认真复盘前面所有人的发言与历史投票，对比对跳预言家的逻辑漏洞，绝不划水，明确给出自己的怀疑目标和理由。`
     );
   }
 
@@ -72,7 +86,12 @@ function buildPrivateRoleBrief(
     .filter((p) => p.alive)
     .map((p) => `${p.seat}号(${p.name})`)
     .join('、');
-  lines.push(`当前存活玩家：${aliveList}。`);
+  const deadList = ctx.players
+    .filter((p) => !p.alive)
+    .map((p) => `${p.seat}号(${p.name}-${p.deathCause === 'vote' ? '放逐' : '倒牌'})`)
+    .join('、');
+  lines.push(`当前存活：${aliveList}。`);
+  if (deadList) lines.push(`已出局：${deadList}。`);
   return lines.join('\n');
 }
 
@@ -82,7 +101,6 @@ export function programWolfTarget(ctx: WerewolfAIContext): number {
   const aliveGood = ctx.players.filter((p) => p.alive && p.role !== 'werewolf');
   if (aliveGood.length === 0) return ctx.players.find((p) => p.alive)?.seat ?? 1;
 
-  // Check if anyone claimed Seer in public logs
   const seerClaimers = aliveGood.filter((p) =>
     ctx.publicLogs.some(
       (l) =>
@@ -94,7 +112,6 @@ export function programWolfTarget(ctx: WerewolfAIContext): number {
     return pickRandom(seerClaimers).seat;
   }
 
-  // Otherwise prioritize least-suspicious good players (harder to get voted out)
   const sorted = [...aliveGood].sort(
     (a, b) => (ctx.suspicion[a.seat] ?? 0) - (ctx.suspicion[b.seat] ?? 0)
   );
@@ -110,7 +127,6 @@ export function programSeerTarget(actor: Player, ctx: WerewolfAIContext): number
   const pool = candidates.length > 0 ? candidates : getAliveOthers(ctx.players, actor.seat);
   if (pool.length === 0) return actor.seat;
 
-  // Prefer checking high-suspicion or active players
   const sorted = [...pool].sort(
     (a, b) => (ctx.suspicion[b.seat] ?? 0) - (ctx.suspicion[a.seat] ?? 0)
   );
@@ -122,18 +138,15 @@ export function programWitchAction(
   wolfTarget: number | null,
   ctx: WerewolfAIContext
 ): { save: boolean; poisonTarget: number | null } {
-  // Night 1: save victim (standard strategy) unless self-save restriction doesn't apply
   if (ctx.witchAntidoteAvailable && wolfTarget !== null) {
     if (ctx.day === 1 || wolfTarget === actor.seat) {
       return { save: true, poisonTarget: null };
     }
-    // Later nights: save if target is low suspicion
     if ((ctx.suspicion[wolfTarget] ?? 0) <= 1) {
       return { save: true, poisonTarget: null };
     }
   }
 
-  // Use poison on Day >= 2 if someone has high suspicion
   if (ctx.witchPoisonAvailable && ctx.day >= 2) {
     const others = getAliveOthers(ctx.players, actor.seat);
     const sorted = [...others].sort(
@@ -166,7 +179,6 @@ export function programDaySpeech(
       ? '昨晚是个平安夜'
       : `昨晚 ${ctx.lastNightDeadSeats.map((s) => `${s}号`).join('、')} 倒牌了`;
 
-  // 1. Seer shares verified check info
   if (actor.role === 'seer') {
     const latestCheck = ctx.seerChecks[ctx.seerChecks.length - 1];
     if (latestCheck) {
@@ -177,9 +189,7 @@ export function programDaySpeech(
           accusedSeat: latestCheck.targetSeat,
         };
       } else {
-        const suspect = aliveOthers.find(
-          (p) => p.seat !== latestCheck.targetSeat
-        );
+        const suspect = aliveOthers.find((p) => p.seat !== latestCheck.targetSeat);
         return {
           speech: `我起跳预言家报信息：昨晚查验了 ${latestCheck.targetSeat}号（${targetPlayer?.name}），是我的金水，可以放进好人坑。目前我重点怀疑 ${
             suspect ? `${suspect.seat}号` : '后置位划水玩家'
@@ -190,7 +200,6 @@ export function programDaySpeech(
     }
   }
 
-  // 2. Werewolf bluffs and deflects onto a good player
   if (actor.role === 'werewolf') {
     const goodTargets = aliveOthers.filter((p) => p.role !== 'werewolf');
     const target = goodTargets.length > 0 ? pickRandom(goodTargets) : aliveOthers[0];
@@ -205,7 +214,6 @@ export function programDaySpeech(
     };
   }
 
-  // 3. Witch subtle analysis
   if (actor.role === 'witch') {
     const sorted = [...aliveOthers].sort(
       (a, b) => (ctx.suspicion[b.seat] ?? 0) - (ctx.suspicion[a.seat] ?? 0)
@@ -223,10 +231,7 @@ export function programDaySpeech(
     };
   }
 
-  // 4. Hunter or Villager: follow Seer's wolf check if public, otherwise analyze suspicion
-  const wolfClaimLog = ctx.publicLogs
-    .slice(-12)
-    .find((l) => l.content.includes('查杀'));
+  const wolfClaimLog = ctx.publicLogs.slice(-12).find((l) => l.content.includes('查杀'));
   const sorted = [...aliveOthers].sort(
     (a, b) => (ctx.suspicion[b.seat] ?? 0) - (ctx.suspicion[a.seat] ?? 0)
   );
@@ -254,7 +259,6 @@ export function programVote(actor: Player, ctx: WerewolfAIContext): number | nul
   const aliveOthers = getAliveOthers(ctx.players, actor.seat);
   if (aliveOthers.length === 0) return null;
 
-  // Seer votes for known alive wolf first
   if (actor.role === 'seer') {
     const knownWolf = ctx.seerChecks.find(
       (c) => c.isWolf && aliveOthers.some((p) => p.seat === c.targetSeat)
@@ -262,7 +266,6 @@ export function programVote(actor: Player, ctx: WerewolfAIContext): number | nul
     if (knownWolf) return knownWolf.targetSeat;
   }
 
-  // Werewolves prefer voting a good player with highest public suspicion
   if (actor.role === 'werewolf') {
     const aliveGood = aliveOthers.filter((p) => p.role !== 'werewolf');
     const pool = aliveGood.length > 0 ? aliveGood : aliveOthers;
@@ -272,7 +275,6 @@ export function programVote(actor: Player, ctx: WerewolfAIContext): number | nul
     return sorted[0].seat;
   }
 
-  // Good players vote highest suspicion (excluding seer's own gold water)
   const pool =
     actor.role === 'seer'
       ? aliveOthers.filter(
@@ -302,13 +304,13 @@ export async function decideWolfTarget(
 
   const aliveTargets = ctx.players.filter((p) => p.alive && p.role !== 'werewolf');
   const systemPrompt = `${buildPrivateRoleBrief(actor, ctx)}
-现在是第 ${ctx.day} 夜狼人袭击阶段。请从存活的好人中选择一名袭击目标。
-只输出 JSON：{"targetSeat": 座位号数字, "reason": "15字以内简短理由"}`;
+现在是第 ${ctx.day} 夜狼人袭击阶段。请从存活的好人中选择最具威胁的目标（优先刀明跳的预言家、女巫或带队能力强的好人，绝不自刀或刀队友）。
+只输出严格 JSON：{"targetSeat": 座位号数字, "reason": "15字以内理由"}`;
 
   const userPrompt = `近期公共记录：
-${summarizePublicLogs(ctx.publicLogs, 12)}
+${summarizePublicLogs(ctx.publicLogs, 16)}
 
-可选袭击目标：${aliveTargets.map((p) => `${p.seat}号(${p.name})`).join('、')}
+可选好人袭击目标：${aliveTargets.map((p) => `${p.seat}号(${p.name})`).join('、')}
 请输出 JSON：`;
 
   try {
@@ -318,16 +320,16 @@ ${summarizePublicLogs(ctx.publicLogs, 12)}
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
-      { temperature: 0.6, maxTokens: 120, jsonMode: true }
+      { temperature: 0.35, maxTokens: 120, jsonMode: true }
     );
     const parsed = extractJSON<{ targetSeat?: number; reason?: string }>(raw);
     if (
       parsed?.targetSeat &&
-      ctx.players.some((p) => p.seat === parsed.targetSeat && p.alive)
+      aliveTargets.some((p) => p.seat === parsed.targetSeat)
     ) {
       return {
         targetSeat: parsed.targetSeat,
-        reason: parsed.reason || '锁定威胁目标',
+        reason: parsed.reason || '锁定核心神职/带队好人',
         byLLM: true,
       };
     }
@@ -351,14 +353,17 @@ export async function generateDaySpeech(
 
   const systemPrompt = `${buildPrivateRoleBrief(actor, ctx)}
 现在是第 ${ctx.day} 天白天自由发言环节。
-请用自然、有代入感的中文狼人杀口吻发言（40~95字），符合你的身份策略与性格风格。
-不要暴露你是AI，也不要输出旁白或动作描写。
-只输出 JSON：{"speech": "你的发言内容", "accusedSeat": 最怀疑的座位号数字或null}`;
+请结合前方所有人的发言细节与逻辑漏洞，用自然、锐利、有真人口语感的中文发言（50~110字）。
+要求：
+1. 必须有实质推理或明确立场（点出具体座位号及原因），不要说空洞套话；
+2. 绝对不要暴露你是 AI，不要输出动作描写或括号旁白；
+3. 严禁虚构不存在的座位号或已经出局的玩家作为当前投票对象。
+只输出严格 JSON：{"speech": "你的发言内容", "accusedSeat": 最怀疑的存活座位号数字或null}`;
 
-  const userPrompt = `近期公共记录：
-${summarizePublicLogs(ctx.publicLogs, 16)}
+  const userPrompt = `近期对局实况与发言记录：
+${summarizePublicLogs(ctx.publicLogs, 22)}
 
-轮到 ${actor.seat}号（你）发言，请输出 JSON：`;
+现在轮到 ${actor.seat}号（你）发言，请输出 JSON：`;
 
   try {
     const raw = await callLLMChat(
@@ -367,7 +372,7 @@ ${summarizePublicLogs(ctx.publicLogs, 16)}
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
-      { temperature: Math.max(llmConfig.temperature, 0.7), maxTokens: 220, jsonMode: true }
+      { temperature: 0.72, maxTokens: 240, jsonMode: true }
     );
     const parsed = extractJSON<{ speech?: string; accusedSeat?: number | null }>(raw);
     if (parsed?.speech && parsed.speech.trim().length > 2) {
@@ -395,17 +400,30 @@ export async function decideVote(
   useLLM: boolean,
   llmConfig: LLMConfig
 ): Promise<{ targetSeat: number | null; byLLM: boolean }> {
+  const others = getAliveOthers(ctx.players, actor.seat);
+  if (others.length === 0) return { targetSeat: null, byLLM: false };
+
+  // Hard sanity guard for Seer: if a verified wolf is alive, always vote them!
+  if (actor.role === 'seer') {
+    const knownWolf = ctx.seerChecks.find(
+      (c) => c.isWolf && others.some((p) => p.seat === c.targetSeat)
+    );
+    if (knownWolf) {
+      return { targetSeat: knownWolf.targetSeat, byLLM: useLLM && isLLMReady(llmConfig) };
+    }
+  }
+
   if (!useLLM || !isLLMReady(llmConfig)) {
     return { targetSeat: programVote(actor, ctx), byLLM: false };
   }
 
-  const others = getAliveOthers(ctx.players, actor.seat);
   const systemPrompt = `${buildPrivateRoleBrief(actor, ctx)}
-现在是第 ${ctx.day} 天放逐投票阶段。请根据今天大家的发言决定投票放逐哪位玩家（不能投自己，也可弃票填 null）。
-只输出 JSON：{"targetSeat": 座位号数字或null}`;
+现在是第 ${ctx.day} 天放逐投票阶段。请根据今天的发言逻辑与阵营利益决定投票放逐哪位存活玩家（不能投自己；尽量不要轻易弃票）。
+${actor.role === 'werewolf' ? '注意：你是狼人，优先冲票投出威胁最大的好人，不要把票投给存活的狼队友！' : ''}
+只输出严格 JSON：{"targetSeat": 座位号数字或null}`;
 
-  const userPrompt = `近期公共记录：
-${summarizePublicLogs(ctx.publicLogs, 18)}
+  const userPrompt = `近期对局实况与发言记录：
+${summarizePublicLogs(ctx.publicLogs, 24)}
 
 可投票存活玩家：${others.map((p) => `${p.seat}号(${p.name})`).join('、')}
 请输出 JSON：`;
@@ -417,7 +435,7 @@ ${summarizePublicLogs(ctx.publicLogs, 18)}
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
-      { temperature: 0.4, maxTokens: 80, jsonMode: true }
+      { temperature: 0.25, maxTokens: 80, jsonMode: true }
     );
     const parsed = extractJSON<{ targetSeat?: number | null }>(raw);
     if (parsed && parsed.targetSeat === null) {
@@ -427,6 +445,13 @@ ${summarizePublicLogs(ctx.publicLogs, 18)}
       typeof parsed?.targetSeat === 'number' &&
       others.some((p) => p.seat === parsed.targetSeat)
     ) {
+      // Prevent werewolf from accidentally voting out their own alive teammate when good players exist
+      if (actor.role === 'werewolf') {
+        const chosen = others.find((p) => p.seat === parsed.targetSeat);
+        if (chosen?.role === 'werewolf' && others.some((p) => p.role !== 'werewolf')) {
+          return { targetSeat: programVote(actor, ctx), byLLM: true };
+        }
+      }
       return { targetSeat: parsed.targetSeat, byLLM: true };
     }
     throw new Error('无效投票');

@@ -18,12 +18,11 @@ export interface SplendorAIDecision {
 
 function cardValueScore(state: SplendorState, card: DevCard): number {
   const ai = state.players.ai;
-  // Noble synergy
   let nobleBoost = 0;
   for (const n of state.nobles) {
     const req = n.req[card.bonus] ?? 0;
     if (req > ai.bonuses[card.bonus]) {
-      nobleBoost += 1.6;
+      nobleBoost += 1.8;
     }
   }
   const totalCost = GEM_COLORS.reduce((s, c) => s + (card.cost[c] ?? 0), 0);
@@ -31,7 +30,7 @@ function cardValueScore(state: SplendorState, card: DevCard): number {
     (s, c) => s + Math.max(0, (card.cost[c] ?? 0) - ai.bonuses[c]),
     0
   );
-  return card.points * 3.8 + nobleBoost + (card.tier === 1 ? 1.5 : 0.8) - effectiveCost * 0.45 - totalCost * 0.08;
+  return card.points * 4.0 + nobleBoost + (card.tier === 1 ? 1.5 : 0.9) - effectiveCost * 0.45 - totalCost * 0.08;
 }
 
 export function chooseProgramSplendorAction(state: SplendorState): SplendorAIDecision {
@@ -45,7 +44,7 @@ export function chooseProgramSplendorAction(state: SplendorState): SplendorAIDec
       affordable.push({
         action: { type: 'buy_reserved', index },
         card,
-        score: cardValueScore(state, card) + 0.6,
+        score: cardValueScore(state, card) + 0.8,
       });
     }
   });
@@ -72,7 +71,7 @@ export function chooseProgramSplendorAction(state: SplendorState): SplendorAIDec
     };
   }
 
-  // 2. Pick a target card we're closest to affording
+  // 2. Pick target cards we're closest to affording
   const candidates: { card: DevCard; tier: 1 | 2 | 3; slot: number; missingSum: number; score: number }[] = [];
   ([1, 2, 3] as const).forEach((tier) => {
     state.market[tier].forEach((card, slot) => {
@@ -91,7 +90,7 @@ export function chooseProgramSplendorAction(state: SplendorState): SplendorAIDec
     });
   });
 
-  // 3. Check if reserving a high-value card for gold is smart
+  // 3. Reserve high-value card for gold if close
   if (ai.reserved.length < 3 && state.bank.gold > 0) {
     const highTarget = candidates.find((c) => c.card.points >= 3 && c.missingSum <= 2);
     if (highTarget) {
@@ -118,7 +117,6 @@ export function chooseProgramSplendorAction(state: SplendorState): SplendorAIDec
     (a, b) => colorNeed[b] - colorNeed[a] || state.bank[b] - state.bank[a]
   );
 
-  // If a single color is heavily needed and bank >= 4, take 2 same
   if (availableColors.length > 0) {
     const topColor = availableColors[0];
     if (
@@ -143,7 +141,6 @@ export function chooseProgramSplendorAction(state: SplendorState): SplendorAIDec
     }
   }
 
-  // Fallback: reserve any market card
   for (const tier of [1, 2, 3] as const) {
     for (let slot = 0; slot < 4; slot++) {
       if (state.market[tier][slot] && ai.reserved.length < 3) {
@@ -168,11 +165,13 @@ export async function chooseSplendorAIAction(
   llmConfig: LLMConfig,
   useLLM: boolean
 ): Promise<SplendorAIDecision> {
+  const prog = chooseProgramSplendorAction(state);
   if (!useLLM || !isLLMReady(llmConfig)) {
-    return chooseProgramSplendorAction(state);
+    return prog;
   }
 
   const ai = state.players.ai;
+  const human = state.players.human;
   const options: { id: number; desc: string; action: SplendorAction }[] = [];
   let idx = 1;
 
@@ -198,11 +197,10 @@ export async function chooseSplendorAIAction(
     });
   });
 
-  // Program recommendation as candidate + top take_same / take_diff
-  const prog = chooseProgramSplendorAction(state);
+  // Program recommendation
   options.push({
     id: idx++,
-    desc: `资源策略: ${prog.reason ?? '拿取宝石'}`,
+    desc: `[引擎推荐] ${prog.reason ?? '拿取宝石'}`,
     action: prog.action,
   });
 
@@ -225,18 +223,48 @@ export async function chooseSplendorAIAction(
     });
   }
 
-  const prompt = `你是桌游《璀璨宝石》高手。当前比分：你 ${ai.points} 分 vs 对手 ${state.players.human.points} 分（先到 ${state.targetPoints} 分胜）。
-你的永久宝石加成：${GEM_COLORS.map((c) => `${GEM_META[c].short}${ai.bonuses[c]}`).join(' ')}
-你的筹码：${GEM_COLORS.map((c) => `${GEM_META[c].short}${ai.tokens[c]}`).join(' ')} 金${ai.tokens.gold}
-可选行动：
+  const noblesText = state.nobles
+    .map((n) => `${n.name}(需:${GEM_COLORS.filter((c) => (n.req[c] ?? 0) > 0).map((c) => `${GEM_META[c].short}${n.req[c]}`).join(' ')})`)
+    .join('；');
+
+  const formatCardBrief = (c: DevCard) => {
+    const costStr = GEM_COLORS.filter((k) => (c.cost[k] ?? 0) > 0)
+      .map((k) => `${GEM_META[k].short}${c.cost[k]}`)
+      .join('');
+    return `${c.tier}级[${GEM_META[c.bonus].short}+${c.points}分|费:${costStr}]`;
+  };
+  const marketText = ([3, 2, 1] as const)
+    .map((t) => `T${t}: ${state.market[t].filter(Boolean).map((c) => formatCardBrief(c!)).join(' , ')}`)
+    .join('\n');
+
+  const systemPrompt = `你是桌游《璀璨宝石(Splendor)》竞技高手。
+核心策略：
+1. 前期优先购买低费 1 级卡滚起永久宝石折扣，同时对齐场上贵族卡需求（+3分）；
+2. 中后期迅速抢购高分 2/3 级卡冲线；能直接买分且达成目标分时必买；
+3. 拿筹码必须服务于明确的目标卡牌，避免浪费回合拿无用颜色；对手快买走关键高分卡时可预留卡位。
+只输出严格 JSON：{"id": 行动编号数字, "reason": "不超过20字的策略说明"}`;
+
+  const userPrompt = `第 ${state.round} 回合，目标 ${state.targetPoints} 分。
+我方状态：${ai.points}分 | 永久加成：${GEM_COLORS.map((c) => `${GEM_META[c].short}${ai.bonuses[c]}`).join(' ')} | 筹码：${GEM_COLORS.map((c) => `${GEM_META[c].short}${ai.tokens[c]}`).join(' ')} 金${ai.tokens.gold}
+对手状态：${human.points}分 | 永久加成：${GEM_COLORS.map((c) => `${GEM_META[c].short}${human.bonuses[c]}`).join(' ')} | 筹码：${GEM_COLORS.map((c) => `${GEM_META[c].short}${human.tokens[c]}`).join(' ')} 金${human.tokens.gold}
+银行余量：${GEM_COLORS.map((c) => `${GEM_META[c].short}${state.bank[c]}`).join(' ')} 金${state.bank.gold}
+场上贵族：${noblesText || '无'}
+当前市场卡牌：
+${marketText}
+
+可选行动列表：
 ${options.map((o) => `${o.id}. ${o.desc}`).join('\n')}
-请选出最佳行动编号，只返回 JSON：{"id": 数字, "reason": "不超过20字的简短思路"}`;
+
+请选出最优行动编号并输出 JSON：`;
 
   try {
     const raw = await callLLMChat(
       llmConfig,
-      [{ role: 'user', content: prompt }],
-      { temperature: 0.3, maxTokens: 120, jsonMode: true }
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      { temperature: 0.25, maxTokens: 120, jsonMode: true }
     );
     const parsed = extractJSON<{ id?: number; reason?: string }>(raw);
     const matched = options.find((o) => o.id === Number(parsed?.id));
@@ -244,7 +272,7 @@ ${options.map((o) => `${o.id}. ${o.desc}`).join('\n')}
       return {
         action: matched.action,
         engine: 'llm',
-        reason: parsed?.reason || matched.desc,
+        reason: parsed?.reason?.trim() || matched.desc,
       };
     }
   } catch {

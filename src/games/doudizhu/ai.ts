@@ -57,7 +57,7 @@ export function computeProgramPlay(
   const { seat, landlordSeat, hand, cardCounts, lastPlay } = ctx;
   const isLandlord = seat === landlordSeat;
 
-  // 1. Leading a new trick (either no lastPlay or everyone passed back to us)
+  // 1. Leading a new trick
   if (!lastPlay || lastPlay.seat === seat) {
     const whole = classifyHand(hand);
     if (whole) {
@@ -70,7 +70,6 @@ export function computeProgramPlay(
       return { combo: single, reason: `出单张 ${single.cards[0].label}。` };
     }
 
-    // Prefer shedding multi-card combos (straights, pair straights, triples) over singles, and avoid bombs
     const nonBombs = candidates.filter((c) => c.type !== 'bomb' && c.type !== 'rocket');
     const pool = nonBombs.length > 0 ? nonBombs : candidates;
 
@@ -79,28 +78,27 @@ export function computeProgramPlay(
       return { combo: picked, reason: `首发「${picked.name}」。` };
     }
 
-    // Score leading candidates: more cards shed & lower mainRank = better
+    // Score leading candidates: shed multi-card combos first, keep high cards for control
     const scored = pool.map((c) => {
-      let val = c.cards.length * 14 - c.mainRank * 1.4;
-      if (c.type === 'straight' || c.type === 'pair_straight') val += 18;
-      if (c.type === 'triple_one' || c.type === 'triple_pair') val += 12;
-      if (c.type === 'pair') val += 4;
+      let val = c.cards.length * 14 - c.mainRank * 1.5;
+      if (c.type === 'straight' || c.type === 'pair_straight') val += 20;
+      if (c.type === 'airplane' || c.type === 'airplane_single' || c.type === 'airplane_pair') val += 24;
+      if (c.type === 'triple_one' || c.type === 'triple_pair') val += 14;
+      if (c.type === 'pair') val += 5;
       return { c, val };
     });
     scored.sort((a, b) => b.val - a.val);
 
-    // If opponent has only 1 card left and we lead, avoid leading low singles if possible
-    const oppMinCards = Math.min(
-      ...([0, 1, 2] as SeatIndex[])
-        .filter((s) => s !== seat && (isLandlord || s === landlordSeat))
-        .map((s) => cardCounts[s])
+    const oppSeats = ([0, 1, 2] as SeatIndex[]).filter(
+      (s) => s !== seat && (isLandlord || s === landlordSeat)
     );
+    const oppMinCards = Math.min(...oppSeats.map((s) => cardCounts[s]));
+
     if (oppMinCards === 1) {
       const nonSingle = scored.find((x) => x.c.type !== 'single');
       if (nonSingle) {
         return { combo: nonSingle.c, reason: `防对手报单，优先出「${nonSingle.c.name}」。` };
       }
-      // Otherwise play highest single
       const singles = pool.filter((c) => c.type === 'single').sort((a, b) => b.mainRank - a.mainRank);
       if (singles.length > 0) {
         return { combo: singles[0], reason: `对手仅剩 1 张，顶大牌「${singles[0].name}」。` };
@@ -117,18 +115,24 @@ export function computeProgramPlay(
     return { combo: null, reason: '手牌管不上，选择不出。' };
   }
 
+  // Instant win play!
+  const winningPlay = beating.find((c) => c.cards.length === hand.length);
+  if (winningPlay) {
+    return { combo: winningPlay, reason: `「${winningPlay.name}」直接走完获胜！` };
+  }
+
   const isTeammatePlay = !isLandlord && lastPlay.seat !== landlordSeat;
   const lastSeatCards = cardCounts[lastPlay.seat];
 
-  // Teammate awareness: if teammate played a strong card or has few cards left, let them keep control!
+  // Teammate awareness
   if (isTeammatePlay && difficulty !== 'easy') {
     if (
-      lastSeatCards <= 4 ||
-      lastPlay.combo.mainRank >= 13 ||
+      lastSeatCards <= 5 ||
+      lastPlay.combo.mainRank >= 12 ||
       lastPlay.combo.type === 'bomb' ||
       lastPlay.combo.cards.length >= 4
     ) {
-      return { combo: null, reason: '队友牌权占优，选择放行配合。' };
+      return { combo: null, reason: '队友牌权占优，放行配合。' };
     }
   }
 
@@ -136,20 +140,18 @@ export function computeProgramPlay(
   const bombs = beating.filter((c) => c.type === 'bomb' || c.type === 'rocket');
 
   if (nonBombs.length > 0) {
-    // If teammate played a small card and we can only beat with a 2 or Joker, pass
-    if (isTeammatePlay && nonBombs[0].mainRank >= 15) {
+    if (isTeammatePlay && nonBombs[0].mainRank >= 14) {
       return { combo: null, reason: '不浪费大牌压队友，选择不出。' };
     }
     const chosen = nonBombs[0];
     return { combo: chosen, reason: `用「${chosen.name}」压制上家。` };
   }
 
-  // Only bombs/rocket available: use if we can win soon OR opponent is dangerous (<= 6 cards)
   const opponentDangerous = !isTeammatePlay && lastSeatCards <= 6;
   const almostOut = hand.length <= 6;
   if (bombs.length > 0 && (opponentDangerous || almostOut)) {
     const chosen = bombs[0];
-    return { combo: chosen, reason: `关键时刻果断祭出「${chosen.name}」夺回牌权！` };
+    return { combo: chosen, reason: `关键时刻祭出「${chosen.name}」夺回牌权！` };
   }
 
   return { combo: null, reason: '保留炸弹等待时机，暂时不出。' };
@@ -170,37 +172,78 @@ export async function computeDouDizhuPlay(
     return { combo: null, reason: '无牌可管，选择不出。', byLLM: false };
   }
 
+  // Hard Win Guard: if we can empty our hand in one shot, always take it!
+  if (isLeading) {
+    const whole = classifyHand(ctx.hand);
+    if (whole) {
+      return { combo: whole, reason: `一手清牌「${whole.name}」直接获胜！`, byLLM: useLLM && isLLMReady(llmConfig) };
+    }
+  } else {
+    const winPlay = legalPlays.find((p) => p.cards.length === ctx.hand.length);
+    if (winPlay) {
+      return { combo: winPlay, reason: `压死并清手「${winPlay.name}」直接获胜！`, byLLM: useLLM && isLLMReady(llmConfig) };
+    }
+  }
+
   if (!useLLM || !isLLMReady(llmConfig)) {
     const prog = computeProgramPlay(ctx, difficulty);
     return { ...prog, byLLM: false };
   }
 
-  const roleName = ctx.seat === ctx.landlordSeat ? '地主' : '农民';
+  const progRec = computeProgramPlay(ctx, 'hard');
+  const recIndex = progRec.combo
+    ? legalPlays.findIndex((p) => p.name === progRec.combo!.name && p.cards.length === progRec.combo!.cards.length)
+    : -1;
+
+  const isLandlord = ctx.seat === ctx.landlordSeat;
+  const seatLabel = (s: SeatIndex) => (s === 0 ? '玩家' : s === 1 ? '右家' : '左家');
+  const roleName = isLandlord ? '地主' : '农民';
+  const isTeammateLast = !isLeading && !isLandlord && ctx.lastPlay!.seat !== ctx.landlordSeat;
+
+  const tacticalNotes: string[] = [];
+  if (isTeammateLast) {
+    tacticalNotes.push(`🤝 上家出牌的是你的农民队友（剩余 ${ctx.cardCounts[ctx.lastPlay!.seat]} 张），若队友牌大或快走完，务必选择 -1 不出放行！`);
+  }
+  const oppSeats = ([0, 1, 2] as SeatIndex[]).filter(
+    (s) => s !== ctx.seat && (isLandlord || s === ctx.landlordSeat)
+  );
+  for (const os of oppSeats) {
+    if (ctx.cardCounts[os] <= 2) {
+      tacticalNotes.push(`⚠️ 警报：对手${seatLabel(os)}仅剩 ${ctx.cardCounts[os]} 张牌！务必强力顶牌或出非单张牌型阻止其走完！`);
+    }
+  }
+
   const optionsText = legalPlays
-    .map((p, idx) => `${idx}: [${p.name}] ${formatCardsCompact(p.cards)}`)
+    .map(
+      (p, idx) =>
+        `${idx}: [${p.name}] ${formatCardsCompact(p.cards)}${idx === recIndex ? ' [策略引擎推荐]' : ''}`
+    )
     .join('\n');
 
-  const systemPrompt = `你是一位斗地主高手，当前身份是【${roleName}】。
-请根据手牌结构、阵营配合与各方剩余牌数，从给出的【合法出牌编号列表】中选择最优决策。
-${isLeading ? '当前由你领出，必须选择其中一个编号（不能不出）。' : '当前为跟牌，可选择编号出牌，或填 -1 表示“不出/过”。'}
-只输出 JSON，不要输出多余文字：
-{"playIndex": 0, "reason": "不超过20字的简短中文出牌思路"}`;
+  const systemPrompt = `你是一位职业斗地主特级大师，当前身份是【${roleName}】。
+你的打牌铁律：
+1. 领出时优先顺走顺子、连对、三带、飞机等大牌型，减少单牌手数，保留2和大小王控牌权；
+2. 农民之间必须高度配合：队友占优或残局快走完时主动放行（选 -1），绝不乱炸或拿大牌压队友；
+3. 对手报单（剩1张）或报双（剩2张）时，领出尽量避开对方能顺走的牌型，跟牌该顶就顶、该炸就炸；
+4. 非关键抢牌权或阻止对手获胜时，不要盲目浪费炸弹和王炸。
+${isLeading ? '当前由你领出，必须从列表中选一个编号（不能填 -1）。' : '当前为跟牌，可选列表编号或填 -1 表示不出。'}
+只输出严格 JSON：{"playIndex": 0, "reason": "不超过20字的简短牌理"}`;
 
   const lastDesc = isLeading
     ? '当前由你自由领出（无压牌限制）'
-    : `上家（${ctx.lastPlay!.seat === ctx.landlordSeat ? '地主' : '农民'}）出了：[${
-        ctx.lastPlay!.combo.name
-      }] ${formatCardsCompact(ctx.lastPlay!.combo.cards)}`;
+    : `上家（${seatLabel(ctx.lastPlay!.seat)} · ${
+        ctx.lastPlay!.seat === ctx.landlordSeat ? '地主' : '农民'
+      }）出了：[${ctx.lastPlay!.combo.name}] ${formatCardsCompact(ctx.lastPlay!.combo.cards)}`;
 
   const userPrompt = `你的手牌 (${ctx.hand.length}张)：${formatCardsCompact(ctx.hand)}
-各座位剩余牌数：玩家=${ctx.cardCounts[0]}张，右家=${ctx.cardCounts[1]}张，左家=${ctx.cardCounts[2]}张（地主在${
-    ctx.landlordSeat === 0 ? '玩家' : ctx.landlordSeat === 1 ? '右家' : '左家'
-  }）。
+各家剩余：玩家=${ctx.cardCounts[0]}张，右家=${ctx.cardCounts[1]}张，左家=${ctx.cardCounts[2]}张（地主：${seatLabel(
+    ctx.landlordSeat
+  )}）。
 ${lastDesc}
-
+${tacticalNotes.length > 0 ? `\n局势提醒：\n${tacticalNotes.join('\n')}\n` : ''}
 合法出牌编号列表：
 ${optionsText}
-${isLeading ? '' : '-1: 不出（过）'}
+${isLeading ? '' : `-1: 不出（过）${recIndex === -1 ? ' [策略引擎推荐]' : ''}`}
 
 请输出 JSON：`;
 
@@ -211,14 +254,14 @@ ${isLeading ? '' : '-1: 不出（过）'}
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
-      { temperature: Math.min(llmConfig.temperature, 0.5), maxTokens: 140, jsonMode: true }
+      { temperature: 0.25, maxTokens: 140, jsonMode: true }
     );
     const parsed = extractJSON<{ playIndex?: number; reason?: string }>(raw);
     if (parsed && typeof parsed.playIndex === 'number' && Number.isInteger(parsed.playIndex)) {
       if (!isLeading && parsed.playIndex === -1) {
         return {
           combo: null,
-          reason: parsed.reason || '大模型选择过牌保留实力。',
+          reason: parsed.reason?.trim() || '选择过牌保留实力。',
           byLLM: true,
         };
       }
@@ -226,7 +269,7 @@ ${isLeading ? '' : '-1: 不出（过）'}
         const picked = legalPlays[parsed.playIndex];
         return {
           combo: picked,
-          reason: parsed.reason || `大模型打出「${picked.name}」。`,
+          reason: parsed.reason?.trim() || `打出「${picked.name}」。`,
           byLLM: true,
         };
       }
@@ -235,9 +278,8 @@ ${isLeading ? '' : '-1: 不出（过）'}
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     if (llmConfig.fallbackToProgramAI) {
-      const prog = computeProgramPlay(ctx, difficulty);
       return {
-        ...prog,
+        ...progRec,
         byLLM: false,
         warning: `大模型回退至程序 AI：${msg}`,
       };

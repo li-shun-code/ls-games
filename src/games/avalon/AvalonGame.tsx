@@ -295,7 +295,7 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
         } finally {
           if (!cancelled) setAiBusy(false);
         }
-      }, 700);
+      }, 1600);
       return () => {
         cancelled = true;
         clearTimeout(timer);
@@ -310,7 +310,7 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
         if (cancelled) return;
         setState((prev) => resolveQuest(prev));
         setAiBusy(false);
-      }, 850);
+      }, 2000);
       return () => {
         cancelled = true;
         clearTimeout(timer);
@@ -350,7 +350,7 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
         } finally {
           if (!cancelled) setAiBusy(false);
         }
-      }, 950);
+      }, 2600);
       return () => {
         cancelled = true;
         clearTimeout(timer);

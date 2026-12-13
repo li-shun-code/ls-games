@@ -1,6 +1,5 @@
 import { LLMConfig, callLLMChat, isLLMReady } from '../../services/llm';
 import {
-  RummiTile,
   RummikubState,
   TableMeld,
   findBestMeldInHand,
@@ -24,7 +23,6 @@ export function executeProgramRummikubTurn(state: RummikubState): RummikubAITurn
   let totalInitialPoints = 0;
   let playedTilesCount = 0;
 
-  // Step 1: Extract all valid melds from AI hand
   while (true) {
     const meld = findBestMeldInHand(hand);
     if (!meld) break;
@@ -37,13 +35,11 @@ export function executeProgramRummikubTurn(state: RummikubState): RummikubAITurn
     playedTilesCount += meld.length;
   }
 
-  // Enforce 30-pt initial meld if not yet melded
   if (!aiMelded) {
     if (totalInitialPoints >= 30 && newMelds.length > 0) {
       table.push(...newMelds);
       aiMelded = true;
     } else {
-      // Revert melds if < 30
       hand = [...state.aiHand];
       playedTilesCount = 0;
     }
@@ -51,7 +47,6 @@ export function executeProgramRummikubTurn(state: RummikubState): RummikubAITurn
     table.push(...newMelds);
   }
 
-  // Step 2: If already melded, try appending remaining tiles to existing table melds
   if (aiMelded) {
     let appended = true;
     while (appended) {
@@ -127,11 +122,15 @@ export async function runRummikubAITurn(
       llmConfig,
       [
         {
+          role: 'system',
+          content: '你是拉密数字牌(Rummikub)高手对手「数字大师」，说话干练机智，像真人牌友一样简短点评局势（不超过20字，不要引号和旁白）。',
+        },
+        {
           role: 'user',
-          content: `你是拉密数字牌(Rummikub)AI对手「数字大师」。刚才的动作是：“${result.comment}”。你目前剩 ${result.nextState.aiHand.length} 张牌，人类玩家剩 ${result.nextState.humanHand.length} 张牌。请用一句简短俏皮的话（不超过20字）点评当前局势。`,
+          content: `本回合动作：“${result.comment}”。桌面已有 ${result.nextState.table.length} 组牌，牌池剩 ${result.nextState.pool.length} 张，你剩 ${result.nextState.aiHand.length} 张牌，对手剩 ${result.nextState.humanHand.length} 张牌。请点评一句：`,
         },
       ],
-      { temperature: 0.7, maxTokens: 50 }
+      { temperature: 0.65, maxTokens: 50 }
     );
     if (reply) {
       return {

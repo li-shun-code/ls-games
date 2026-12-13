@@ -149,7 +149,7 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
       } finally {
         if (!cancelled) setAiBusy(false);
       }
-    }, state.phase === 'clue' ? 650 : 850);
+    }, state.phase === 'clue' ? 1600 : 2200);
 
     return () => {
       cancelled = true;

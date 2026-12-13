@@ -78,7 +78,7 @@ export const TTSConfigModal: React.FC<TTSConfigModalProps> = ({
             <div>
               <h2 className="text-base font-semibold text-stone-900">语音播报 (Edge TTS) 设置</h2>
               <p className="text-xs text-stone-500">
-                为全部 9 款游戏提供拟真中文角色配音与局势播报，内置音频缓存防限流
+                固定语音走项目内置预生成音频，动态台词直连 Edge TTS 接口播放
               </p>
             </div>
           </div>
@@ -198,43 +198,27 @@ export const TTSConfigModal: React.FC<TTSConfigModalProps> = ({
             </div>
           </div>
 
-          {/* Base URL + Web Speech Fallback */}
-          <div className="space-y-3">
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-medium text-stone-700">TTS 代理服务地址</label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraft((prev) => ({ ...prev, baseUrl: DEFAULT_TTS_CONFIG.baseUrl }))
-                  }
-                  className="text-[11px] text-sky-600 hover:underline"
-                >
-                  恢复默认
-                </button>
-              </div>
-              <input
-                type="text"
-                value={draft.baseUrl}
-                onChange={(e) => setDraft((prev) => ({ ...prev, baseUrl: e.target.value }))}
-                placeholder="http://106.13.174.226:48807"
-                className="w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs text-stone-900 focus:border-sky-500 focus:outline-none"
-              />
-            </div>
-
-            <label className="flex items-start gap-2.5 text-xs text-stone-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={draft.fallbackToWebSpeech}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, fallbackToWebSpeech: e.target.checked }))
+          {/* Base URL */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-medium text-stone-700">Edge TTS 代理服务地址</label>
+              <button
+                type="button"
+                onClick={() =>
+                  setDraft((prev) => ({ ...prev, baseUrl: DEFAULT_TTS_CONFIG.baseUrl }))
                 }
-                className="mt-0.5 rounded border-stone-300 accent-sky-500"
-              />
-              <span>
-                当 HTTPS 混合内容拦截、限流 (429) 或网络波动时，自动回退到浏览器本地语音合成
-              </span>
-            </label>
+                className="text-[11px] text-sky-600 hover:underline"
+              >
+                恢复默认
+              </button>
+            </div>
+            <input
+              type="text"
+              value={draft.baseUrl}
+              onChange={(e) => setDraft((prev) => ({ ...prev, baseUrl: e.target.value }))}
+              placeholder="http://106.13.174.226:48807"
+              className="w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs text-stone-900 focus:border-sky-500 focus:outline-none"
+            />
           </div>
 
           {/* Test Result */}

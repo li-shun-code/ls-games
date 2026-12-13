@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
-import { PresetVoiceKey, playPresetVoice } from '../../lib/tts';
+import { PresetVoiceKey, playPresetVoice, playPresetVoiceAsync } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
 import { AvatarId, GameAvatar } from '../../components/GameAvatars';
 import {
@@ -328,18 +328,42 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
       seat === 2 ? remaining : hands[2],
     ];
 
-    if (combo.type === 'rocket') {
+    const getComboVoiceKey = (c: HandCombo): PresetVoiceKey => {
+      if (c.type === 'single') return `ddz_s_${c.mainRank}` as PresetVoiceKey;
+      if (c.type === 'pair') return `ddz_p_${c.mainRank}` as PresetVoiceKey;
+      if (c.type === 'triple') return `ddz_t_${c.mainRank}` as PresetVoiceKey;
+      if (c.type === 'rocket') return 'ddz_rocket';
+      if (c.type === 'bomb') return 'ddz_bomb';
+      if (c.type === 'triple_one') return 'ddz_triple_one';
+      if (c.type === 'triple_pair') return 'ddz_triple_pair';
+      if (c.type === 'straight') return 'ddz_straight';
+      if (c.type === 'pair_straight') return 'ddz_pair_straight';
+      if (c.type === 'airplane') return 'ddz_airplane';
+      if (c.type === 'airplane_single') return 'ddz_airplane_single';
+      if (c.type === 'airplane_pair') return 'ddz_airplane_pair';
+      if (c.type === 'four_two_single') return 'ddz_four_two_single';
+      return 'ddz_four_two_pair';
+    };
+
+    if (combo.type === 'rocket' || combo.type === 'bomb') {
       sound.playCapture();
-      playPresetVoice('ddz_rocket');
-      setMultiplier((m) => m * 2);
-    } else if (combo.type === 'bomb') {
-      sound.playCapture();
-      playPresetVoice('ddz_bomb');
       setMultiplier((m) => m * 2);
     } else {
       sound.playPieceMove();
-      if (remaining.length === 1) {
-        playPresetVoice('ddz_one_left');
+    }
+
+    if (remaining.length > 0) {
+      const comboKey = getComboVoiceKey(combo);
+      if (remaining.length === 1 || remaining.length === 2) {
+        void playPresetVoiceAsync(comboKey).then((ok) => {
+          if (ok) {
+            playPresetVoice(remaining.length === 1 ? 'ddz_one_left' : 'ddz_two_left', {
+              interrupt: false,
+            });
+          }
+        });
+      } else {
+        playPresetVoice(comboKey);
       }
     }
 
@@ -398,12 +422,13 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
     if (phase === 'bidding') {
       setThinking(true);
+      const bidDelay = 1300 + Math.floor(Math.random() * 400);
       const timer = setTimeout(() => {
         if (cancelled || gameIdRef.current !== myGameId) return;
         const bid = computeProgramBid(hands[currentTurn], maxBid);
         setThinking(false);
         applyBid(currentTurn, bid);
-      }, 650);
+      }, bidDelay);
       return () => {
         cancelled = true;
         clearTimeout(timer);
@@ -412,6 +437,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
     if (phase === 'playing' && landlordSeat !== null) {
       setThinking(true);
+      const playDelay = (!lastPlay ? 1800 : 1550) + Math.floor(Math.random() * 450);
       const timer = setTimeout(async () => {
         if (cancelled || gameIdRef.current !== myGameId) return;
         try {
@@ -436,7 +462,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
           setWarning(err instanceof Error ? err.message : String(err));
           setThinking(false);
         }
-      }, 680);
+      }, playDelay);
       return () => {
         cancelled = true;
         clearTimeout(timer);

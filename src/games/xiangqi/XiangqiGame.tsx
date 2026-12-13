@@ -248,7 +248,8 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
       setWarningMsg(null);
 
       if (!effectiveUseLLM) {
-        await new Promise((r) => setTimeout(r, 260));
+        const thinkMs = 900 + Math.floor(Math.random() * 500);
+        await new Promise((r) => setTimeout(r, thinkMs));
       }
       if (cancelled || gameIdRef.current !== currentGameId) return;
 
