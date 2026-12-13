@@ -14,3 +14,6 @@ pnpm-debug.log*
 .idea/
 .vscode/
 *.local
+
+# 本地接口文档（含服务器 token，禁止提交）
+docs/edge-tts-api.md

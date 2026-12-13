@@ -16,7 +16,9 @@ import {
 } from 'lucide-react';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
+import { PresetVoiceKey, playPresetVoice } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
+import { AvatarId, GameAvatar } from '../../components/GameAvatars';
 import {
   Card,
   HandCombo,
@@ -97,16 +99,16 @@ const PokerCardView: React.FC<PokerCardViewProps> = ({
   if (compact) {
     return (
       <div
-        className={`w-9 h-[52px] sm:w-10 sm:h-14 rounded-lg border bg-white shadow-sm flex flex-col items-center justify-between py-1 px-1 select-none ${
+        className={`w-7 h-10 sm:w-10 sm:h-14 rounded-md sm:rounded-lg border bg-white shadow-sm flex flex-col items-center justify-between py-0.5 sm:py-1 px-0.5 sm:px-1 select-none ${
           red ? 'border-red-200 text-red-600' : 'border-stone-300 text-stone-900'
         }`}
       >
-        <div className="w-full flex items-center justify-between text-[10px] font-bold leading-none">
+        <div className="w-full flex items-center justify-between text-[9px] sm:text-[10px] font-bold leading-none">
           <span>{isJoker ? (card.rank === 17 ? '大' : '小') : card.label}</span>
           <span>{isJoker ? '★' : card.suit}</span>
         </div>
-        <div className="text-sm leading-none font-bold">
-          {isJoker ? (card.rank === 17 ? '王' : '王') : card.suit}
+        <div className="text-xs sm:text-sm leading-none font-bold">
+          {isJoker ? '王' : card.suit}
         </div>
       </div>
     );
@@ -116,21 +118,21 @@ const PokerCardView: React.FC<PokerCardViewProps> = ({
     <button
       type="button"
       onClick={onClick}
-      className={`relative w-12 h-[74px] sm:w-[58px] sm:h-[86px] rounded-xl border bg-white shadow-sm transition-all duration-150 flex flex-col justify-between p-1.5 select-none text-left ${
+      className={`relative w-10 h-[60px] sm:w-[58px] sm:h-[86px] rounded-lg sm:rounded-xl border bg-white shadow-sm transition-all duration-150 flex flex-col justify-between p-1 sm:p-1.5 select-none text-left ${
         selected
-          ? '-translate-y-4 border-amber-500 ring-2 ring-amber-400/50 shadow-md z-20'
+          ? '-translate-y-3 sm:-translate-y-4 border-amber-500 ring-2 ring-amber-400/50 shadow-md z-20'
           : 'border-stone-300 hover:-translate-y-1.5 hover:border-amber-300'
       } ${red ? 'text-red-600' : 'text-stone-900'}`}
     >
       <div className="flex flex-col items-start leading-none">
-        <span className={`font-bold ${isJoker ? 'text-[11px]' : 'text-sm sm:text-base'}`}>
+        <span className={`font-bold ${isJoker ? 'text-[10px] sm:text-[11px]' : 'text-xs sm:text-base'}`}>
           {isJoker ? (card.rank === 17 ? '大王' : '小王') : card.label}
         </span>
-        {!isJoker && <span className="text-xs mt-0.5">{card.suit}</span>}
+        {!isJoker && <span className="text-[10px] sm:text-xs mt-0.5">{card.suit}</span>}
       </div>
       <div
         className={`self-end leading-none ${
-          isJoker ? 'text-lg sm:text-xl font-serif font-bold' : 'text-xl sm:text-2xl'
+          isJoker ? 'text-sm sm:text-xl font-serif font-bold' : 'text-base sm:text-2xl'
         }`}
       >
         {isJoker ? '★' : card.suit}
@@ -241,6 +243,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
   const applyBid = (seat: SeatIndex, score: number) => {
     sound.playStoneClick(score > 0 ? 150 + score * 40 : -60);
+    playPresetVoice(`ddz_bid_${score}` as PresetVoiceKey);
 
     const nextMax = score > maxBid ? score : maxBid;
     const nextHighest = score > maxBid ? seat : highestBidder;
@@ -290,6 +293,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
   ) => {
     if (!combo) {
       sound.playStoneClick(-90);
+      playPresetVoice('ddz_pass');
       const nextPass = passCount + 1;
       setSeatActions((prev) => ({
         ...prev,
@@ -324,11 +328,19 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
       seat === 2 ? remaining : hands[2],
     ];
 
-    if (combo.type === 'bomb' || combo.type === 'rocket') {
+    if (combo.type === 'rocket') {
       sound.playCapture();
+      playPresetVoice('ddz_rocket');
+      setMultiplier((m) => m * 2);
+    } else if (combo.type === 'bomb') {
+      sound.playCapture();
+      playPresetVoice('ddz_bomb');
       setMultiplier((m) => m * 2);
     } else {
       sound.playPieceMove();
+      if (remaining.length === 1) {
+        playPresetVoice('ddz_one_left');
+      }
     }
 
     setHands(nextHands);
@@ -350,9 +362,11 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
       const humanWon = humanIsLandlord ? landlordWon : !landlordWon;
       if (humanWon) {
         sound.playWin();
+        playPresetVoice('win');
         recordGameOutcome('doudizhu', 'win');
       } else {
         sound.playLose();
+        playPresetVoice('lose');
         recordGameOutcome('doudizhu', 'loss');
       }
       onStatsUpdated?.();
@@ -486,6 +500,13 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
     sound.playStoneClick(180);
   };
 
+  const getSeatAvatar = (seat: SeatIndex): AvatarId => {
+    if (landlordSeat === seat) return 'ddz_landlord';
+    if (seat === 0) return landlordSeat === null ? 'player' : 'ddz_farmer_a';
+    if (seat === 1) return 'ddz_farmer_a';
+    return 'ddz_farmer_b';
+  };
+
   const renderRoleBadge = (seat: SeatIndex) => {
     if (landlordSeat === null) return null;
     const isLL = seat === landlordSeat;
@@ -560,24 +581,24 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-stone-50 flex flex-col items-center justify-center p-2.5 sm:p-4">
+    <div className="relative h-full w-full overflow-hidden bg-white flex flex-col items-center justify-center px-2 sm:px-4 pt-11 pb-2 sm:py-4">
       {/* Centered Single-Screen Container */}
-      <div className="w-full max-w-5xl h-full max-h-[820px] flex flex-col gap-2.5">
+      <div className="w-full max-w-5xl h-full max-h-[840px] flex flex-col gap-2">
         {/* Top Compact Control Bar */}
-        <div className="shrink-0 flex items-center justify-between gap-2 bg-white border border-stone-200 rounded-2xl px-3.5 py-2 shadow-sm">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold shrink-0">
-              <Flame className="w-3.5 h-3.5" />
-              倍率 ×{multiplier}
+        <div className="shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 bg-white border border-stone-200 rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 shadow-sm">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-[11px] sm:text-xs font-semibold shrink-0">
+              <Flame className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              ×{multiplier}
             </span>
-            <span className="text-xs sm:text-sm font-medium text-stone-700 truncate">
+            <span className="text-[11px] sm:text-sm font-medium text-stone-700 truncate">
               {statusBanner}
             </span>
           </div>
 
-          {/* 3 Bottom Cards (底牌) */}
-          <div className="hidden sm:flex items-center gap-1.5 shrink-0">
-            <span className="text-[11px] text-stone-400 mr-0.5">底牌</span>
+          {/* 3 Bottom Cards (底牌) — shown on both mobile & desktop */}
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="hidden md:inline text-[11px] text-stone-400 mr-0.5">底牌</span>
             {bottomCards.map((c) => (
               <PokerCardView
                 key={c.id}
@@ -588,22 +609,24 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={startNewGame}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors"
+              title="重新开始"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              重开
+              <span className="hidden sm:inline">重开</span>
             </button>
             <button
               type="button"
               onClick={() => setShowConfig(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white border border-stone-200 hover:border-amber-300 hover:text-amber-700 text-stone-700 transition-colors"
+              title="配置"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white border border-stone-200 hover:border-amber-300 hover:text-amber-700 text-stone-700 transition-colors"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              配置
+              <span className="hidden sm:inline">配置</span>
             </button>
           </div>
         </div>
@@ -631,31 +654,34 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
           <div className="pointer-events-none absolute inset-4 rounded-2xl border border-dashed border-stone-200/80" />
 
           {/* Top Row: Left AI (Seat 2) & Right AI (Seat 1) */}
-          <div className="relative z-10 grid grid-cols-2 gap-3 sm:gap-6">
+          <div className="relative z-10 grid grid-cols-2 gap-2 sm:gap-6">
             {/* Left AI (Seat 2) */}
             <div
-              className={`rounded-2xl border p-3 transition-all ${
+              className={`rounded-2xl border p-2 sm:p-3 transition-all ${
                 currentTurn === 2 && phase !== 'game_over'
                   ? 'border-amber-400 bg-amber-50/40 shadow-sm'
                   : 'border-stone-200 bg-stone-50/60'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-full bg-stone-900 text-white text-xs font-bold flex items-center justify-center">
-                    左
+              <div className="flex items-center justify-between gap-1 sm:gap-2 mb-1.5 sm:mb-2">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <GameAvatar
+                    id={getSeatAvatar(2)}
+                    className="w-7 h-7 sm:w-9 sm:h-9 ring-2 ring-white shadow-sm"
+                  />
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-1.5 min-w-0">
+                    <span className="text-[11px] sm:text-sm font-semibold text-stone-900 truncate">左家 AI</span>
+                    {renderRoleBadge(2)}
                   </div>
-                  <span className="text-xs sm:text-sm font-semibold text-stone-900">左家 AI</span>
-                  {renderRoleBadge(2)}
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-xs font-bold border ${
+                  className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold border shrink-0 ${
                     hands[2].length <= 2 && phase === 'playing'
                       ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
                       : 'bg-white text-stone-700 border-stone-200'
                   }`}
                 >
-                  剩 {hands[2].length} 张
+                  {hands[2].length}张
                 </span>
               </div>
               {renderSeatAction(2)}
@@ -679,28 +705,31 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
             {/* Right AI (Seat 1) */}
             <div
-              className={`rounded-2xl border p-3 transition-all ${
+              className={`rounded-2xl border p-2 sm:p-3 transition-all ${
                 currentTurn === 1 && phase !== 'game_over'
                   ? 'border-amber-400 bg-amber-50/40 shadow-sm'
                   : 'border-stone-200 bg-stone-50/60'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-full bg-stone-700 text-white text-xs font-bold flex items-center justify-center">
-                    右
+              <div className="flex items-center justify-between gap-1 sm:gap-2 mb-1.5 sm:mb-2">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <GameAvatar
+                    id={getSeatAvatar(1)}
+                    className="w-7 h-7 sm:w-9 sm:h-9 ring-2 ring-white shadow-sm"
+                  />
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-1.5 min-w-0">
+                    <span className="text-[11px] sm:text-sm font-semibold text-stone-900 truncate">右家 AI</span>
+                    {renderRoleBadge(1)}
                   </div>
-                  <span className="text-xs sm:text-sm font-semibold text-stone-900">右家 AI</span>
-                  {renderRoleBadge(1)}
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-xs font-bold border ${
+                  className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold border shrink-0 ${
                     hands[1].length <= 2 && phase === 'playing'
                       ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
                       : 'bg-white text-stone-700 border-stone-200'
                   }`}
                 >
-                  剩 {hands[1].length} 张
+                  {hands[1].length}张
                 </span>
               </div>
               {renderSeatAction(1)}
@@ -763,18 +792,22 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
           </div>
 
           {/* Bottom Area: Action Bar + Human Hand */}
-          <div className="relative z-10 flex flex-col items-center gap-2.5 pt-2 border-t border-stone-100">
+          <div className="relative z-10 flex flex-col items-center gap-2 pt-2 border-t border-stone-100">
             {/* Human Controls Row */}
-            <div className="w-full flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-semibold text-stone-900">你的手牌</span>
+            <div className="w-full flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <GameAvatar
+                  id={getSeatAvatar(0)}
+                  className="w-7 h-7 sm:w-8 sm:h-8 ring-2 ring-amber-300 shadow-sm"
+                />
+                <span className="text-xs sm:text-sm font-semibold text-stone-900">你</span>
                 {renderRoleBadge(0)}
-                <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-stone-100 text-stone-600">
-                  {humanHand.length} 张
+                <span className="px-1.5 sm:px-2 py-0.5 rounded-full text-[11px] sm:text-xs font-semibold bg-stone-100 text-stone-600">
+                  {humanHand.length}张
                 </span>
                 {phase === 'playing' && selectedCards.length > 0 && (
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium border ${
                       canHumanPlaySelected
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : 'bg-red-50 text-red-600 border-red-200'
@@ -791,11 +824,11 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
               {/* Bidding Buttons */}
               {phase === 'bidding' && currentTurn === 0 && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 sm:gap-1.5">
                   <button
                     type="button"
                     onClick={() => applyBid(0, 0)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 transition-colors"
+                    className="px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 transition-colors"
                   >
                     不叫
                   </button>
@@ -805,13 +838,13 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
                       type="button"
                       disabled={score <= maxBid}
                       onClick={() => applyBid(0, score)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                      className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
                         score <= maxBid
                           ? 'bg-stone-100 text-stone-400 cursor-not-allowed'
                           : 'bg-amber-600 text-white hover:bg-amber-700 shadow-sm'
                       }`}
                     >
-                      {score} 分
+                      {score}分
                     </button>
                   ))}
                 </div>
@@ -819,12 +852,12 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
               {/* Playing Buttons */}
               {phase === 'playing' && isHumanTurn && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 sm:gap-1.5">
                   {!isHumanLeading && (
                     <button
                       type="button"
                       onClick={handleHumanPass}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 transition-colors"
+                      className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 transition-colors"
                     >
                       <Ban className="w-3.5 h-3.5" />
                       不出
@@ -833,7 +866,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
                   <button
                     type="button"
                     onClick={handleHumanHint}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors"
                   >
                     <Lightbulb className="w-3.5 h-3.5" />
                     提示
@@ -842,7 +875,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedIds(new Set())}
-                      className="px-2.5 py-1.5 rounded-xl text-xs font-medium text-stone-500 hover:text-stone-900"
+                      className="px-2 py-1.5 rounded-xl text-xs font-medium text-stone-500 hover:text-stone-900"
                     >
                       重选
                     </button>
@@ -851,7 +884,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
                     type="button"
                     disabled={!canHumanPlaySelected}
                     onClick={handleHumanPlay}
-                    className={`inline-flex items-center gap-1 px-4 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 px-3 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
                       canHumanPlaySelected
                         ? 'bg-stone-900 text-white hover:bg-stone-800 shadow-sm'
                         : 'bg-stone-200 text-stone-400 cursor-not-allowed'
@@ -864,9 +897,9 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
               )}
             </div>
 
-            {/* Human Cards Fan/Row */}
-            <div className="w-full pt-4 pb-1 flex items-end justify-center overflow-visible">
-              <div className="flex items-end justify-center max-w-full">
+            {/* Human Cards Fan/Row (Auto-wraps neatly on mobile when >10 cards) */}
+            <div className="w-full pt-3 sm:pt-4 pb-1 flex items-end justify-center overflow-visible">
+              <div className="flex flex-wrap sm:flex-nowrap items-end justify-center gap-y-1 max-w-full">
                 {humanHand.map((card, idx) => (
                   <div
                     key={card.id}
@@ -874,8 +907,8 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
                       idx === 0
                         ? ''
                         : humanHand.length > 15
-                        ? '-ml-6 sm:-ml-5'
-                        : '-ml-4 sm:-ml-3.5'
+                        ? '-ml-4 sm:-ml-5'
+                        : '-ml-3 sm:-ml-3.5'
                     }
                   >
                     <PokerCardView
@@ -893,8 +926,14 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
       {/* Collapsible Slide-Over Configuration Drawer (Hidden by default) */}
       {showConfig && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-stone-900/20 backdrop-blur-[1px]">
-          <div className="w-full max-w-xs bg-white h-full border-l border-stone-200 shadow-xl p-5 flex flex-col justify-between overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-stone-900/15 backdrop-blur-[1px]"
+          onClick={() => setShowConfig(false)}
+        >
+          <div
+            className="w-full max-w-xs bg-white h-full border-l border-stone-200 shadow-2xl p-5 flex flex-col justify-between overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="space-y-5">
               <div className="flex items-center justify-between pb-3 border-b border-stone-100">
                 <div className="flex items-center gap-2 font-serif font-bold text-stone-900">

@@ -4,9 +4,11 @@ import {
   Settings2,
   Sparkles,
   Cpu,
-  Home,
   Volume2,
   VolumeX,
+  ArrowLeft,
+  Mic,
+  MicOff,
 } from 'lucide-react';
 import {
   LLMConfig,
@@ -14,27 +16,33 @@ import {
   loadLLMConfig,
   saveLLMConfig,
 } from './services/llm';
+import {
+  TTSConfig,
+  loadTTSConfig,
+  saveTTSConfig,
+  stopTTS,
+} from './lib/tts';
 import { sound } from './services/sound';
 import { PlatformStats, loadStats, resetAllStats } from './services/stats';
 import { LLMConfigModal } from './components/LLMConfigModal';
+import { TTSConfigModal } from './components/TTSConfigModal';
 import { GameId, Lobby } from './components/Lobby';
 import { GomokuGame } from './games/gomoku/GomokuGame';
 import { XiangqiGame } from './games/xiangqi/XiangqiGame';
 import { WerewolfGame } from './games/werewolf/WerewolfGame';
 import { DouDizhuGame } from './games/doudizhu/DouDizhuGame';
-
-const NAV_ITEMS: { id: GameId; label: string }[] = [
-  { id: 'lobby', label: '大厅' },
-  { id: 'xiangqi', label: '中国象棋' },
-  { id: 'gomoku', label: '五子棋' },
-  { id: 'werewolf', label: '狼人杀' },
-  { id: 'doudizhu', label: '斗地主' },
-];
+import { SplendorGame } from './games/splendor/SplendorGame';
+import { CodenamesGame } from './games/codenames/CodenamesGame';
+import { AvalonGame } from './games/avalon/AvalonGame';
+import { RummikubGame } from './games/rummikub/RummikubGame';
+import { LoveLetterGame } from './games/loveletter/LoveLetterGame';
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<GameId>('lobby');
   const [llmConfig, setLlmConfig] = useState<LLMConfig>(() => loadLLMConfig());
+  const [ttsConfig, setTtsConfig] = useState<TTSConfig>(() => loadTTSConfig());
   const [configOpen, setConfigOpen] = useState(false);
+  const [ttsConfigOpen, setTtsConfigOpen] = useState(false);
   const [muted, setMuted] = useState<boolean>(() => sound.isMuted());
   const [stats, setStats] = useState<PlatformStats>(() => loadStats());
 
@@ -46,12 +54,24 @@ export default function App() {
     saveLLMConfig(next);
   };
 
+  const handleSaveTTSConfig = (next: TTSConfig) => {
+    setTtsConfig(next);
+    saveTTSConfig(next);
+  };
+
   const handleToggleMute = () => {
     const nextMuted = sound.toggleMute();
     setMuted(nextMuted);
-    if (!nextMuted) {
+    if (nextMuted) {
+      stopTTS();
+    } else {
       sound.playStoneClick(100);
     }
+  };
+
+  const handleExitGame = () => {
+    stopTTS();
+    setActiveGame('lobby');
   };
 
   const refreshStats = useCallback(() => {
@@ -64,89 +84,113 @@ export default function App() {
 
   return (
     <div
-      className={`bg-stone-50 text-stone-900 flex flex-col ${
-        isPlayingGame ? 'h-screen overflow-hidden' : 'min-h-screen'
+      className={`text-stone-900 flex flex-col touch-manipulation overscroll-none ${
+        isPlayingGame
+          ? 'h-[100dvh] w-screen overflow-hidden bg-white'
+          : 'min-h-[100dvh] bg-stone-50'
       }`}
     >
-      {/* Compact White Top Navbar */}
-      <header className="shrink-0 h-[52px] z-30 border-b border-stone-200 bg-white/95 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-full flex items-center justify-between gap-2">
-          {/* Brand */}
+      {/* Top Navbar: ONLY shown in Lobby so gameplay is 100% distraction-free */}
+      {!isPlayingGame && (
+        <header className="shrink-0 h-[56px] z-30 border-b border-stone-200/80 bg-white/95 backdrop-blur-md">
+          <div className="max-w-7xl mx-auto px-4 h-full flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-600">
+                <Gamepad2 className="w-4 h-4" />
+              </div>
+              <div className="font-serif font-bold text-base text-stone-900 leading-none">
+                弈境 · 智棋杀
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                title={muted ? '开启音效与语音' : '静音'}
+                className="p-2 rounded-lg border border-stone-200 bg-white text-stone-600 hover:text-amber-600 hover:border-amber-300 transition-colors"
+              >
+                {muted ? (
+                  <VolumeX className="w-4 h-4 text-stone-400" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-amber-600" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTtsConfigOpen(true)}
+                title="配置语音播报 (TTS)"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  ttsConfig.enabled
+                    ? 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100'
+                    : 'border-stone-200 bg-white text-stone-500 hover:border-stone-300 hover:text-stone-700'
+                }`}
+              >
+                {ttsConfig.enabled ? (
+                  <Mic className="w-3.5 h-3.5 text-sky-600" />
+                ) : (
+                  <MicOff className="w-3.5 h-3.5 text-stone-400" />
+                )}
+                <span className="hidden sm:inline">
+                  {ttsConfig.enabled ? '语音: 开' : '语音: 关'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setConfigOpen(true)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  llmReady
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                    : 'border-stone-200 bg-white text-stone-700 hover:border-amber-300 hover:text-amber-700'
+                }`}
+              >
+                {llmReady ? (
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <Cpu className="w-3.5 h-3.5 text-amber-600" />
+                )}
+                <span className="hidden sm:inline">
+                  {llmReady ? `大模型: ${llmConfig.model}` : '配置大模型'}
+                </span>
+                <Settings2 className="w-3.5 h-3.5 opacity-75" />
+              </button>
+            </div>
+          </div>
+        </header>
+      )}
+
+      {/* Minimal Floating Exit & Sound Controls in Game Mode */}
+      {isPlayingGame && (
+        <>
           <button
             type="button"
-            onClick={() => setActiveGame('lobby')}
-            className="flex items-center gap-2 text-left group"
+            onClick={handleExitGame}
+            title="返回大厅"
+            className="fixed top-3 left-3 z-30 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium bg-white/85 backdrop-blur-md border border-stone-200/90 text-stone-500 hover:text-stone-900 hover:border-stone-300 shadow-sm transition-all"
           >
-            <div className="p-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-600 group-hover:bg-amber-100 transition-colors">
-              <Gamepad2 className="w-4 h-4" />
-            </div>
-            <div className="font-serif font-bold text-sm sm:text-base text-stone-900 leading-none">
-              弈境 · 智棋杀
-            </div>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">大厅</span>
           </button>
 
-          {/* Navigation Tabs */}
-          <nav className="flex items-center gap-0.5 bg-stone-100 p-1 rounded-xl border border-stone-200/80">
-            {NAV_ITEMS.map((item) => {
-              const active = activeGame === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveGame(item.id)}
-                  className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium transition-all ${
-                    active
-                      ? 'bg-white text-stone-900 font-semibold shadow-sm border border-stone-200/80'
-                      : 'text-stone-500 hover:text-stone-900'
-                  }`}
-                >
-                  {item.id === 'lobby' && <Home className="w-3.5 h-3.5" />}
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Right Controls */}
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleToggleMute}
-              title={muted ? '开启音效' : '静音'}
-              className="p-1.5 rounded-lg border border-stone-200 bg-white text-stone-600 hover:text-amber-600 hover:border-amber-300 transition-colors"
-            >
-              {muted ? (
-                <VolumeX className="w-4 h-4 text-stone-400" />
-              ) : (
-                <Volume2 className="w-4 h-4 text-amber-600" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setConfigOpen(true)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                llmReady
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                  : 'border-stone-200 bg-white text-stone-700 hover:border-amber-300 hover:text-amber-700'
-              }`}
-            >
-              {llmReady ? (
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-              ) : (
-                <Cpu className="w-3.5 h-3.5 text-amber-600" />
-              )}
-              <span className="hidden md:inline">
-                {llmReady ? `大模型: ${llmConfig.model}` : '配置大模型'}
-              </span>
-              <Settings2 className="w-3.5 h-3.5 opacity-75" />
-            </button>
-          </div>
-        </div>
-      </header>
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            title={muted ? '开启音效' : '静音'}
+            className="fixed top-3 right-3 z-30 p-2 rounded-full bg-white/85 backdrop-blur-md border border-stone-200/90 text-stone-500 hover:text-amber-600 hover:border-amber-300 shadow-sm transition-all"
+          >
+            {muted ? (
+              <VolumeX className="w-3.5 h-3.5 text-stone-400" />
+            ) : (
+              <Volume2 className="w-3.5 h-3.5 text-amber-600" />
+            )}
+          </button>
+        </>
+      )}
 
       {/* Main Content */}
-      <main className={isPlayingGame ? 'flex-1 min-h-0 overflow-hidden' : 'flex-1'}>
+      <main className={isPlayingGame ? 'flex-1 h-full w-full min-h-0 overflow-hidden' : 'flex-1'}>
         {activeGame === 'lobby' && (
           <Lobby
             llmConfig={llmConfig}
@@ -184,6 +228,41 @@ export default function App() {
             onStatsUpdated={refreshStats}
           />
         )}
+        {activeGame === 'splendor' && (
+          <SplendorGame
+            llmConfig={llmConfig}
+            onOpenLLMConfig={() => setConfigOpen(true)}
+            onStatsUpdated={refreshStats}
+          />
+        )}
+        {activeGame === 'codenames' && (
+          <CodenamesGame
+            llmConfig={llmConfig}
+            onOpenLLMConfig={() => setConfigOpen(true)}
+            onStatsUpdated={refreshStats}
+          />
+        )}
+        {activeGame === 'avalon' && (
+          <AvalonGame
+            llmConfig={llmConfig}
+            onOpenLLMConfig={() => setConfigOpen(true)}
+            onStatsUpdated={refreshStats}
+          />
+        )}
+        {activeGame === 'rummikub' && (
+          <RummikubGame
+            llmConfig={llmConfig}
+            onOpenLLMConfig={() => setConfigOpen(true)}
+            onStatsUpdated={refreshStats}
+          />
+        )}
+        {activeGame === 'loveletter' && (
+          <LoveLetterGame
+            llmConfig={llmConfig}
+            onOpenLLMConfig={() => setConfigOpen(true)}
+            onStatsUpdated={refreshStats}
+          />
+        )}
       </main>
 
       {/* LLM Configuration Modal */}
@@ -192,6 +271,14 @@ export default function App() {
         config={llmConfig}
         onClose={() => setConfigOpen(false)}
         onSave={handleSaveLLMConfig}
+      />
+
+      {/* TTS Configuration Modal */}
+      <TTSConfigModal
+        isOpen={ttsConfigOpen}
+        config={ttsConfig}
+        onClose={() => setTtsConfigOpen(false)}
+        onSave={handleSaveTTSConfig}
       />
     </div>
   );

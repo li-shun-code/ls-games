@@ -46,7 +46,9 @@ import {
 } from './ai';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
+import { CHARACTER_VOICES, playPresetVoice, speak } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
+import { AvatarId, GameAvatar } from '../../components/GameAvatars';
 
 interface WerewolfGameProps {
   llmConfig: LLMConfig;
@@ -139,6 +141,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
   const [winner, setWinner] = useState<Camp | null>(null);
   const [busy, setBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'table' | 'logs'>('table');
 
   const logEndRef = useRef<HTMLDivElement>(null);
   const runIdRef = useRef(0);
@@ -155,8 +158,14 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
   }, [llmAvailable, aiEngineMode]);
 
   useEffect(() => {
-    if (phase === 'night_wolf') sound.playNight();
-    else if (phase === 'day_discuss') sound.playDay();
+    if (phase === 'night_wolf') {
+      sound.playNight();
+      playPresetVoice('ww_night');
+    } else if (phase === 'day_discuss') {
+      sound.playDay();
+    } else if (phase === 'day_vote') {
+      playPresetVoice('ww_vote');
+    }
   }, [phase]);
 
   useEffect(() => {
@@ -165,9 +174,11 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     const humanCamp: Camp = humanPlayer.role === 'werewolf' ? 'wolf' : 'good';
     if (winner === humanCamp) {
       sound.playWin();
+      playPresetVoice('win');
       recordGameOutcome('werewolf', 'win');
     } else {
       sound.playLose();
+      playPresetVoice('lose');
       recordGameOutcome('werewolf', 'loss');
     }
     onStatsUpdated?.();
@@ -314,6 +325,8 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
                 return `${s}号(${pl?.name})`;
               })
               .join('、')} 倒牌出局。`;
+
+      playPresetVoice(deadSeats.length === 0 ? 'ww_peace' : 'ww_day');
 
       appendLog({
         day: currentDay,
@@ -597,6 +610,10 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         content: res.speech,
         byLLM: res.byLLM,
       });
+      speak(res.speech, {
+        voice: CHARACTER_VOICES.seat(speaker.seat),
+        interrupt: false,
+      });
 
       if (res.accusedSeat) {
         setSuspicion((prev) => ({
@@ -872,8 +889,8 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         : (['random', 'werewolf', 'seer', 'witch', 'hunter', 'villager'] as const);
 
     return (
-      <div className="h-full w-full overflow-hidden flex items-center justify-center p-4 bg-stone-50">
-        <div className="w-full max-w-2xl rounded-3xl border border-stone-200 bg-white p-6 sm:p-7 shadow-sm space-y-5">
+      <div className="h-full w-full overflow-hidden flex items-center justify-center px-3 pt-12 pb-3 sm:p-4 bg-white">
+        <div className="w-full max-w-2xl max-h-full overflow-y-auto rounded-3xl border border-stone-200 bg-white p-5 sm:p-7 shadow-sm space-y-4 sm:space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-medium mb-2">
@@ -1036,9 +1053,16 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     phase === 'night_witch' && humanPlayer?.alive && humanPlayer.role === 'witch';
   const humanTurnHunter = phase === 'day_hunter' && hunterContext?.seat === humanPlayer?.seat;
 
+  const getPlayerAvatar = (p: Player, visible: boolean): AvatarId => {
+    if (visible) {
+      return `role_${p.role}` as AvatarId;
+    }
+    return `seat_${Math.min(9, Math.max(1, p.seat))}` as AvatarId;
+  };
+
   return (
-    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center p-2.5 sm:p-4 bg-stone-50">
-      <div className="w-full max-w-6xl h-full max-h-[760px] flex flex-col gap-3 min-h-0">
+    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-2 sm:px-4 pt-11 pb-2 sm:py-4 bg-white">
+      <div className="w-full max-w-6xl h-full max-h-[840px] flex flex-col gap-2 sm:gap-3 min-h-0">
         {/* Top Phase Banner */}
         <div
           className={`shrink-0 rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm transition-colors ${
@@ -1133,12 +1157,38 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
           </div>
         </div>
 
+        {/* Mobile-only Tab Switcher between Seats & Live Logs */}
+        <div className="shrink-0 flex lg:hidden items-center gap-1 bg-stone-100 p-1 rounded-xl border border-stone-200">
+          <button
+            type="button"
+            onClick={() => setMobileTab('table')}
+            className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              mobileTab === 'table'
+                ? 'bg-white text-stone-900 shadow-sm'
+                : 'text-stone-500'
+            }`}
+          >
+            牌桌座位 ({players.filter((p) => p.alive).length}活)
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('logs')}
+            className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              mobileTab === 'logs'
+                ? 'bg-white text-stone-900 shadow-sm'
+                : 'text-stone-500'
+            }`}
+          >
+            实况发言 ({logs.length})
+          </button>
+        </div>
+
         {/* Main Centered Split (Fits remaining viewport height, zero page scroll) */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3">
           {/* Left: Seats + Action Console */}
-          <div className="lg:col-span-7 flex flex-col gap-3 min-h-0">
+          <div className={`lg:col-span-7 flex flex-col gap-2.5 sm:gap-3 min-h-0 ${mobileTab === 'logs' ? 'hidden lg:flex' : 'flex'}`}>
             {/* Compact Player Seat Grid */}
-            <div className="grid grid-cols-3 gap-2.5 flex-1 min-h-0 overflow-y-auto pr-0.5 content-start">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5 flex-1 min-h-0 overflow-y-auto pr-0.5 content-start">
               {players.map((p) => {
                 const isSpeaking = phase === 'day_discuss' && currentSpeakerSeat === p.seat;
                 const roleVisible = canSeeRole(p);
@@ -1150,7 +1200,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
                 return (
                   <div
                     key={p.seat}
-                    className={`rounded-2xl border p-2.5 sm:p-3 transition-all ${
+                    className={`rounded-2xl border p-2 sm:p-3 transition-all ${
                       !p.alive
                         ? 'bg-stone-100 border-stone-200 opacity-60'
                         : isSpeaking
@@ -1161,18 +1211,22 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1 mb-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                            !p.alive
-                              ? 'bg-stone-300 text-stone-600'
-                              : p.isHuman
-                              ? 'bg-amber-500 text-white'
-                              : 'bg-stone-900 text-white'
-                          }`}
-                        >
-                          {p.seat}
-                        </span>
+                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                        <div className="relative shrink-0">
+                          <GameAvatar
+                            id={getPlayerAvatar(p, roleVisible)}
+                            className={`w-8 h-8 sm:w-9 sm:h-9 ring-2 ${
+                              !p.alive
+                                ? 'ring-stone-300 grayscale'
+                                : p.isHuman
+                                ? 'ring-amber-400'
+                                : 'ring-white'
+                            } shadow-sm`}
+                          />
+                          <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-stone-900 text-white text-[9px] font-bold flex items-center justify-center ring-1 ring-white">
+                            {p.seat}
+                          </span>
+                        </div>
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-stone-900 truncate leading-tight">
                             {p.name}
@@ -1475,7 +1529,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
           </div>
 
           {/* Right: Live Transcript (Internal scroll only) */}
-          <div className="lg:col-span-5 rounded-2xl border border-stone-200 bg-white shadow-sm flex flex-col min-h-0 overflow-hidden">
+          <div className={`lg:col-span-5 rounded-2xl border border-stone-200 bg-white shadow-sm flex-col min-h-0 overflow-hidden ${mobileTab === 'table' ? 'hidden lg:flex' : 'flex'}`}>
             <div className="shrink-0 flex items-center justify-between px-3.5 py-2.5 border-b border-stone-200 bg-stone-50/70">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
                 <Shield className="w-3.5 h-3.5 text-amber-600" />
@@ -1541,7 +1595,14 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
 
       {/* Collapsible Slide-Over Configuration Drawer */}
       {showConfig && (
-        <div className="fixed inset-y-0 right-0 top-[52px] z-40 w-80 max-w-[90vw] bg-white border-l border-stone-200 shadow-2xl flex flex-col">
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-stone-900/15 backdrop-blur-[1px]"
+          onClick={() => setShowConfig(false)}
+        >
+          <div
+            className="w-80 max-w-[90vw] h-full bg-white border-l border-stone-200 shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
           <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 bg-stone-50">
             <span className="text-sm font-semibold text-stone-900">狼人杀对局配置</span>
             <button
@@ -1619,6 +1680,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
               返回创建新牌局
             </button>
           </div>
+        </div>
         </div>
       )}
     </div>

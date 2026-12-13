@@ -9,37 +9,43 @@ export interface PlatformStats {
   gomoku: GameRecord;
   werewolf: GameRecord;
   doudizhu: GameRecord;
+  splendor: GameRecord;
+  codenames: GameRecord;
+  avalon: GameRecord;
+  rummikub: GameRecord;
+  loveletter: GameRecord;
 }
 
 const STATS_KEY = 'yijing_web_games_stats_v1';
 
 const EMPTY_RECORD: GameRecord = { wins: 0, losses: 0, draws: 0 };
 
+function makeEmptyStats(): PlatformStats {
+  return {
+    xiangqi: { ...EMPTY_RECORD },
+    gomoku: { ...EMPTY_RECORD },
+    werewolf: { ...EMPTY_RECORD },
+    doudizhu: { ...EMPTY_RECORD },
+    splendor: { ...EMPTY_RECORD },
+    codenames: { ...EMPTY_RECORD },
+    avalon: { ...EMPTY_RECORD },
+    rummikub: { ...EMPTY_RECORD },
+    loveletter: { ...EMPTY_RECORD },
+  };
+}
+
 export function loadStats(): PlatformStats {
   try {
     const raw = localStorage.getItem(STATS_KEY);
-    if (!raw) {
-      return {
-        xiangqi: { ...EMPTY_RECORD },
-        gomoku: { ...EMPTY_RECORD },
-        werewolf: { ...EMPTY_RECORD },
-        doudizhu: { ...EMPTY_RECORD },
-      };
-    }
+    if (!raw) return makeEmptyStats();
     const parsed = JSON.parse(raw);
-    return {
-      xiangqi: { ...EMPTY_RECORD, ...parsed.xiangqi },
-      gomoku: { ...EMPTY_RECORD, ...parsed.gomoku },
-      werewolf: { ...EMPTY_RECORD, ...parsed.werewolf },
-      doudizhu: { ...EMPTY_RECORD, ...parsed.doudizhu },
-    };
+    const base = makeEmptyStats();
+    (Object.keys(base) as (keyof PlatformStats)[]).forEach((k) => {
+      if (parsed[k]) base[k] = { ...EMPTY_RECORD, ...parsed[k] };
+    });
+    return base;
   } catch {
-    return {
-      xiangqi: { ...EMPTY_RECORD },
-      gomoku: { ...EMPTY_RECORD },
-      werewolf: { ...EMPTY_RECORD },
-      doudizhu: { ...EMPTY_RECORD },
-    };
+    return makeEmptyStats();
   }
 }
 
@@ -61,12 +67,7 @@ export function recordGameOutcome(
 }
 
 export function resetAllStats(): PlatformStats {
-  const fresh: PlatformStats = {
-    xiangqi: { ...EMPTY_RECORD },
-    gomoku: { ...EMPTY_RECORD },
-    werewolf: { ...EMPTY_RECORD },
-    doudizhu: { ...EMPTY_RECORD },
-  };
+  const fresh = makeEmptyStats();
   try {
     localStorage.setItem(STATS_KEY, JSON.stringify(fresh));
   } catch {

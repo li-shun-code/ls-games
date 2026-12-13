@@ -38,7 +38,9 @@ import {
 import { XIANGQI_PUZZLES, XiangqiPuzzle } from './puzzles';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
+import { playPresetVoice } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
+import { GameAvatar } from '../../components/GameAvatars';
 
 interface XiangqiGameProps {
   llmConfig: LLMConfig;
@@ -148,9 +150,11 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
     recordedWinRef.current = true;
     if (winner === humanSide) {
       sound.playWin();
+      playPresetVoice('xq_checkmate');
       recordGameOutcome('xiangqi', 'win');
     } else {
       sound.playLose();
+      playPresetVoice('lose');
       recordGameOutcome('xiangqi', 'loss');
     }
     onStatsUpdated?.();
@@ -210,8 +214,10 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
 
       if (check) {
         sound.playCheck();
+        playPresetVoice('xq_check');
       } else if (captured) {
         sound.playCapture();
+        playPresetVoice('xq_capture');
       } else {
         sound.playPieceMove();
       }
@@ -389,22 +395,21 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
     humanSide === 'r' ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1, 0];
 
   // Exact single-screen board sizing preserving 9:10 aspect ratio
-  const boardHeightExpr = 'min(calc(100vh - 156px), calc((100vw - 24px) * 10 / 9), 660px)';
-  const boardWidthExpr = 'min(calc((100vh - 156px) * 9 / 10), calc(100vw - 24px), 594px)';
+  const boardHeightExpr = 'min(calc(100dvh - 148px), calc((100vw - 16px) * 10 / 9), 720px)';
+  const boardWidthExpr = 'min(calc((100dvh - 148px) * 9 / 10), calc(100vw - 16px), 648px)';
 
   return (
-    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-3 py-2 bg-stone-50">
+    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-2 sm:px-3 pt-11 pb-2 sm:py-2 bg-white">
       {/* Centered Xiangqi Column */}
-      <div className="flex flex-col items-center gap-2" style={{ width: boardWidthExpr }}>
+      <div className="flex flex-col items-center gap-1.5 sm:gap-2" style={{ width: boardWidthExpr }}>
         {/* Compact Top HUD */}
-        <div className="w-full rounded-xl bg-white border border-stone-200 px-3 py-2 shadow-sm space-y-1">
-          <div className="flex items-center justify-between gap-2">
+        <div className="w-full rounded-xl bg-white border border-stone-200 px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-sm space-y-1">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`w-3 h-3 rounded-full shrink-0 ${
-                  turn === 'r'
-                    ? 'bg-red-600 ring-2 ring-red-200'
-                    : 'bg-stone-800 ring-2 ring-stone-300'
+              <GameAvatar
+                id={turn === 'r' ? 'xiangqi_red' : 'xiangqi_black'}
+                className={`w-7 h-7 sm:w-8 sm:h-8 shadow-sm ${
+                  turn === 'r' ? 'ring-2 ring-red-400' : 'ring-2 ring-stone-500'
                 }`}
               />
               <span className="text-xs sm:text-sm font-semibold text-stone-800 truncate">
@@ -637,7 +642,7 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
 
                       {piece && (
                         <div
-                          className={`w-[88%] h-[88%] rounded-full flex items-center justify-center font-serif font-bold text-base sm:text-xl select-none transition-all duration-150 relative ${
+                          className={`w-[88%] h-[88%] rounded-full flex items-center justify-center font-serif font-bold text-sm sm:text-xl select-none transition-all duration-150 relative ${
                             piece.side === 'r'
                               ? 'text-red-700 bg-gradient-to-br from-[#fffaf0] via-[#f7e5c3] to-[#dfc08d] border-2 border-red-800/80'
                               : 'text-stone-900 bg-gradient-to-br from-[#faf8f4] via-[#ebe2d2] to-[#d2c1a3] border-2 border-stone-800/85'
@@ -683,7 +688,14 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
 
       {/* Collapsible Slide-Over Configuration Drawer */}
       {showConfig && (
-        <div className="fixed inset-y-0 right-0 top-[52px] z-40 w-80 max-w-[90vw] bg-white border-l border-stone-200 shadow-2xl flex flex-col">
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-stone-900/15 backdrop-blur-[1px]"
+          onClick={() => setShowConfig(false)}
+        >
+          <div
+            className="w-80 max-w-[90vw] h-full bg-white border-l border-stone-200 shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
           <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 bg-stone-50">
             <span className="text-sm font-semibold text-stone-900">象棋配置、残局与棋谱</span>
             <button
@@ -874,6 +886,7 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
               )}
             </div>
           </div>
+        </div>
         </div>
       )}
     </div>

@@ -33,7 +33,9 @@ import {
 } from './ai';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
+import { playPresetVoice } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
+import { GameAvatar } from '../../components/GameAvatars';
 
 interface GomokuGameProps {
   llmConfig: LLMConfig;
@@ -88,12 +90,15 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
     if (!winner || recordedWinRef.current) return;
     recordedWinRef.current = true;
     if (winner === 'draw') {
+      playPresetVoice('draw');
       recordGameOutcome('gomoku', 'draw');
     } else if (winner === humanStone) {
       sound.playWin();
+      playPresetVoice('gm_win');
       recordGameOutcome('gomoku', 'win');
     } else {
       sound.playLose();
+      playPresetVoice('lose');
       recordGameOutcome('gomoku', 'loss');
     }
     onStatsUpdated?.();
@@ -252,27 +257,24 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
       : evaluateGomokuAdvantage(board, humanStone);
 
   const boardSizeStyle = {
-    width: 'min(calc(100vh - 156px), calc(100vw - 24px), 620px)',
-    height: 'min(calc(100vh - 156px), calc(100vw - 24px), 620px)',
+    width: 'min(calc(100dvh - 144px), calc(100vw - 16px), 680px)',
+    height: 'min(calc(100dvh - 144px), calc(100vw - 16px), 680px)',
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-3 py-2 bg-stone-50">
+    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-2 sm:px-3 pt-11 pb-2 sm:py-2 bg-white">
       {/* Centered Game Column */}
       <div
-        className="flex flex-col items-center gap-2"
-        style={{ width: 'min(calc(100vh - 156px), calc(100vw - 24px), 620px)' }}
+        className="flex flex-col items-center gap-1.5 sm:gap-2"
+        style={{ width: 'min(calc(100dvh - 144px), calc(100vw - 16px), 680px)' }}
       >
         {/* Compact Top HUD */}
-        <div className="w-full rounded-xl bg-white border border-stone-200 px-3 py-2 shadow-sm space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
+        <div className="w-full rounded-xl bg-white border border-stone-200 px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-sm space-y-1.5">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`w-3 h-3 rounded-full shrink-0 ${
-                  turn === 1
-                    ? 'bg-stone-900 ring-2 ring-amber-400'
-                    : 'bg-white border border-stone-400 ring-2 ring-amber-400'
-                }`}
+              <GameAvatar
+                id={turn === 1 ? 'gomoku_black' : 'gomoku_white'}
+                className="w-7 h-7 sm:w-8 sm:h-8 ring-2 ring-amber-400 shadow-sm"
               />
               <span className="text-xs sm:text-sm font-semibold text-stone-800 truncate">
                 {winner === 'draw'
@@ -518,7 +520,14 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
 
       {/* Collapsible Slide-Over Configuration Drawer */}
       {showConfig && (
-        <div className="fixed inset-y-0 right-0 top-[52px] z-40 w-80 max-w-[90vw] bg-white border-l border-stone-200 shadow-2xl flex flex-col">
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-stone-900/15 backdrop-blur-[1px]"
+          onClick={() => setShowConfig(false)}
+        >
+          <div
+            className="w-80 max-w-[90vw] h-full bg-white border-l border-stone-200 shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
           <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 bg-stone-50">
             <span className="text-sm font-semibold text-stone-900">五子棋配置与记录</span>
             <button
@@ -676,6 +685,7 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
               )}
             </div>
           </div>
+        </div>
         </div>
       )}
     </div>
