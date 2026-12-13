@@ -3,33 +3,36 @@
 @tailwind utilities;
 
 @layer base {
-  body {
-    background-color: #0c0a09;
-    color: #f5f5f4;
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #fafaf9;
+    color: #1c1917;
   }
 }
 
-/* Custom subtle scrollbars */
+/* Clean light scrollbars for internal panels */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(28, 25, 23, 0.4);
+  background: rgba(231, 229, 228, 0.5);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(120, 113, 108, 0.45);
+  background: rgba(168, 162, 158, 0.65);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(217, 119, 6, 0.65);
+  background: rgba(217, 119, 6, 0.75);
 }
 
-/* Tactile wood texture for board games */
+/* Tactile warm wood texture for Gomoku board */
 .wood-board {
-  background-color: #d7a86e;
+  background-color: #e2b87e;
   background-image:
-    radial-gradient(ellipse at 30% 20%, rgba(255, 240, 210, 0.28), transparent 60%),
+    radial-gradient(ellipse at 30% 20%, rgba(255, 248, 232, 0.42), transparent 62%),
     repeating-linear-gradient(
       90deg,
       rgba(120, 68, 25, 0.04) 0px,
@@ -37,46 +40,30 @@
       transparent 2px,
       transparent 9px
     ),
-    linear-gradient(135deg, #dfb47c 0%, #cf9a5a 50%, #c48b48 100%);
+    linear-gradient(135deg, #e8c38c 0%, #daa969 50%, #cf9852 100%);
   box-shadow:
-    0 20px 50px rgba(0, 0, 0, 0.65),
-    inset 0 2px 4px rgba(255, 245, 225, 0.45),
-    inset 0 -3px 8px rgba(82, 45, 14, 0.4);
+    0 14px 36px rgba(120, 80, 35, 0.22),
+    0 2px 8px rgba(0, 0, 0, 0.08),
+    inset 0 2px 4px rgba(255, 250, 240, 0.55),
+    inset 0 -3px 8px rgba(102, 58, 18, 0.28);
 }
 
+/* Traditional warm maple texture for Xiangqi board */
 .xiangqi-board-bg {
-  background-color: #e4c18d;
+  background-color: #ebd0a3;
   background-image:
-    radial-gradient(circle at 50% 45%, rgba(255, 248, 230, 0.35), transparent 70%),
+    radial-gradient(circle at 50% 45%, rgba(255, 252, 240, 0.48), transparent 70%),
     repeating-linear-gradient(
       0deg,
-      rgba(110, 65, 25, 0.035) 0px,
-      rgba(110, 65, 25, 0.035) 1px,
+      rgba(110, 65, 25, 0.03) 0px,
+      rgba(110, 65, 25, 0.03) 1px,
       transparent 1px,
       transparent 8px
     ),
-    linear-gradient(160deg, #ecd0a1 0%, #ddb376 55%, #cf9d5c 100%);
+    linear-gradient(160deg, #f2dbb1 0%, #e5be82 55%, #d9ac6a 100%);
   box-shadow:
-    0 22px 55px rgba(0, 0, 0, 0.7),
-    inset 0 2px 4px rgba(255, 248, 230, 0.5),
-    inset 0 -4px 10px rgba(86, 48, 16, 0.45);
-}
-
-@keyframes pulse-ring {
-  0% {
-    transform: scale(0.95);
-    opacity: 0.75;
-  }
-  70% {
-    transform: scale(1.12);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.12);
-    opacity: 0;
-  }
-}
-
-.animate-pulse-ring {
-  animation: pulse-ring 1.8s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    0 16px 38px rgba(120, 80, 35, 0.22),
+    0 2px 8px rgba(0, 0, 0, 0.08),
+    inset 0 2px 4px rgba(255, 252, 242, 0.6),
+    inset 0 -3px 8px rgba(102, 58, 18, 0.28);
 }

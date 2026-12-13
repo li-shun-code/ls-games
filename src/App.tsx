@@ -21,12 +21,14 @@ import { GameId, Lobby } from './components/Lobby';
 import { GomokuGame } from './games/gomoku/GomokuGame';
 import { XiangqiGame } from './games/xiangqi/XiangqiGame';
 import { WerewolfGame } from './games/werewolf/WerewolfGame';
+import { DouDizhuGame } from './games/doudizhu/DouDizhuGame';
 
 const NAV_ITEMS: { id: GameId; label: string }[] = [
   { id: 'lobby', label: '大厅' },
   { id: 'xiangqi', label: '中国象棋' },
   { id: 'gomoku', label: '五子棋' },
   { id: 'werewolf', label: '狼人杀' },
+  { id: 'doudizhu', label: '斗地主' },
 ];
 
 export default function App() {
@@ -37,6 +39,7 @@ export default function App() {
   const [stats, setStats] = useState<PlatformStats>(() => loadStats());
 
   const llmReady = isLLMReady(llmConfig);
+  const isPlayingGame = activeGame !== 'lobby';
 
   const handleSaveLLMConfig = (next: LLMConfig) => {
     setLlmConfig(next);
@@ -60,31 +63,30 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-stone-950 text-stone-100 flex flex-col">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-stone-800/90 bg-stone-950/90 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+    <div
+      className={`bg-stone-50 text-stone-900 flex flex-col ${
+        isPlayingGame ? 'h-screen overflow-hidden' : 'min-h-screen'
+      }`}
+    >
+      {/* Compact White Top Navbar */}
+      <header className="shrink-0 h-[52px] z-30 border-b border-stone-200 bg-white/95 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-full flex items-center justify-between gap-2">
           {/* Brand */}
           <button
             type="button"
             onClick={() => setActiveGame('lobby')}
-            className="flex items-center gap-2.5 text-left group"
+            className="flex items-center gap-2 text-left group"
           >
-            <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 group-hover:bg-amber-500/25 transition-colors">
-              <Gamepad2 className="w-5 h-5" />
+            <div className="p-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-600 group-hover:bg-amber-100 transition-colors">
+              <Gamepad2 className="w-4 h-4" />
             </div>
-            <div>
-              <div className="font-serif font-bold text-base text-stone-100 leading-none">
-                弈境 · 智棋杀
-              </div>
-              <div className="text-[11px] text-stone-400 mt-1 hidden sm:block">
-                纯前端双引擎 AI 桌游平台
-              </div>
+            <div className="font-serif font-bold text-sm sm:text-base text-stone-900 leading-none">
+              弈境 · 智棋杀
             </div>
           </button>
 
           {/* Navigation Tabs */}
-          <nav className="flex items-center gap-1 bg-stone-900/90 p-1 rounded-xl border border-stone-800">
+          <nav className="flex items-center gap-0.5 bg-stone-100 p-1 rounded-xl border border-stone-200/80">
             {NAV_ITEMS.map((item) => {
               const active = activeGame === item.id;
               return (
@@ -92,10 +94,10 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveGame(item.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                  className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium transition-all ${
                     active
-                      ? 'bg-amber-500 text-stone-950 font-semibold shadow'
-                      : 'text-stone-400 hover:text-stone-100 hover:bg-stone-800/60'
+                      ? 'bg-white text-stone-900 font-semibold shadow-sm border border-stone-200/80'
+                      : 'text-stone-500 hover:text-stone-900'
                   }`}
                 >
                   {item.id === 'lobby' && <Home className="w-3.5 h-3.5" />}
@@ -105,42 +107,46 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right Controls: Sound Toggle + LLM Config */}
-          <div className="flex items-center gap-2">
+          {/* Right Controls */}
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={handleToggleMute}
               title={muted ? '开启音效' : '静音'}
-              className="p-2 rounded-xl border border-stone-700/80 bg-stone-900 text-stone-300 hover:text-amber-300 hover:border-amber-500/50 transition-colors"
+              className="p-1.5 rounded-lg border border-stone-200 bg-white text-stone-600 hover:text-amber-600 hover:border-amber-300 transition-colors"
             >
-              {muted ? <VolumeX className="w-4 h-4 text-stone-500" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
+              {muted ? (
+                <VolumeX className="w-4 h-4 text-stone-400" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-amber-600" />
+              )}
             </button>
 
             <button
               type="button"
               onClick={() => setConfigOpen(true)}
-              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                 llmReady
-                  ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200 hover:bg-emerald-950/70'
-                  : 'border-stone-700 bg-stone-900 text-stone-300 hover:border-amber-500/60 hover:text-amber-200'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  : 'border-stone-200 bg-white text-stone-700 hover:border-amber-300 hover:text-amber-700'
               }`}
             >
               {llmReady ? (
-                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
               ) : (
-                <Cpu className="w-3.5 h-3.5 text-amber-400" />
+                <Cpu className="w-3.5 h-3.5 text-amber-600" />
               )}
               <span className="hidden md:inline">
-                {llmReady ? `大模型: ${llmConfig.model}` : '程序 AI · 配置大模型'}
+                {llmReady ? `大模型: ${llmConfig.model}` : '配置大模型'}
               </span>
-              <Settings2 className="w-3.5 h-3.5 opacity-80" />
+              <Settings2 className="w-3.5 h-3.5 opacity-75" />
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1">
+      <main className={isPlayingGame ? 'flex-1 min-h-0 overflow-hidden' : 'flex-1'}>
         {activeGame === 'lobby' && (
           <Lobby
             llmConfig={llmConfig}
@@ -166,6 +172,13 @@ export default function App() {
         )}
         {activeGame === 'werewolf' && (
           <WerewolfGame
+            llmConfig={llmConfig}
+            onOpenLLMConfig={() => setConfigOpen(true)}
+            onStatsUpdated={refreshStats}
+          />
+        )}
+        {activeGame === 'doudizhu' && (
+          <DouDizhuGame
             llmConfig={llmConfig}
             onOpenLLMConfig={() => setConfigOpen(true)}
             onStatsUpdated={refreshStats}

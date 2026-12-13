@@ -8,6 +8,7 @@ export interface PlatformStats {
   xiangqi: GameRecord;
   gomoku: GameRecord;
   werewolf: GameRecord;
+  doudizhu: GameRecord;
 }
 
 const STATS_KEY = 'yijing_web_games_stats_v1';
@@ -22,6 +23,7 @@ export function loadStats(): PlatformStats {
         xiangqi: { ...EMPTY_RECORD },
         gomoku: { ...EMPTY_RECORD },
         werewolf: { ...EMPTY_RECORD },
+        doudizhu: { ...EMPTY_RECORD },
       };
     }
     const parsed = JSON.parse(raw);
@@ -29,12 +31,14 @@ export function loadStats(): PlatformStats {
       xiangqi: { ...EMPTY_RECORD, ...parsed.xiangqi },
       gomoku: { ...EMPTY_RECORD, ...parsed.gomoku },
       werewolf: { ...EMPTY_RECORD, ...parsed.werewolf },
+      doudizhu: { ...EMPTY_RECORD, ...parsed.doudizhu },
     };
   } catch {
     return {
       xiangqi: { ...EMPTY_RECORD },
       gomoku: { ...EMPTY_RECORD },
       werewolf: { ...EMPTY_RECORD },
+      doudizhu: { ...EMPTY_RECORD },
     };
   }
 }
@@ -61,6 +65,7 @@ export function resetAllStats(): PlatformStats {
     xiangqi: { ...EMPTY_RECORD },
     gomoku: { ...EMPTY_RECORD },
     werewolf: { ...EMPTY_RECORD },
+    doudizhu: { ...EMPTY_RECORD },
   };
   try {
     localStorage.setItem(STATS_KEY, JSON.stringify(fresh));

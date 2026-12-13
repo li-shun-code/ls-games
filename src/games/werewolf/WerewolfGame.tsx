@@ -17,6 +17,8 @@ import {
   Users,
   Vote,
   FastForward,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import {
   AI_NAMES,
@@ -52,7 +54,14 @@ interface WerewolfGameProps {
   onStatsUpdated?: () => void;
 }
 
-/** Parse seat numbers and accusation/trust intent from human speech so program AI reacts */
+const LIGHT_ROLE_BADGES: Record<Role, string> = {
+  werewolf: 'bg-rose-50 text-rose-700 border-rose-200',
+  seer: 'bg-sky-50 text-sky-700 border-sky-200',
+  witch: 'bg-purple-50 text-purple-700 border-purple-200',
+  hunter: 'bg-amber-50 text-amber-800 border-amber-200',
+  villager: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+};
+
 function parseHumanSpeechSignals(text: string, maxSeat: number): Record<number, number> {
   const deltas: Record<number, number> = {};
   const matches = text.matchAll(/(\d+)\s*号/g);
@@ -119,7 +128,6 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
   const [suspicion, setSuspicion] = useState<Record<number, number>>({});
   const [lastNightDead, setLastNightDead] = useState<number[]>([]);
 
-  // Discussion & Voting states
   const [speakQueue, setSpeakQueue] = useState<number[]>([]);
   const [currentSpeakerSeat, setCurrentSpeakerSeat] = useState<number | null>(null);
   const [humanInput, setHumanInput] = useState('');
@@ -130,6 +138,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
   } | null>(null);
   const [winner, setWinner] = useState<Camp | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showConfig, setShowConfig] = useState(false);
 
   const logEndRef = useRef<HTMLDivElement>(null);
   const runIdRef = useRef(0);
@@ -145,16 +154,11 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     }
   }, [llmAvailable, aiEngineMode]);
 
-  // Sound effects on phase transitions
   useEffect(() => {
-    if (phase === 'night_wolf') {
-      sound.playNight();
-    } else if (phase === 'day_discuss') {
-      sound.playDay();
-    }
+    if (phase === 'night_wolf') sound.playNight();
+    else if (phase === 'day_discuss') sound.playDay();
   }, [phase]);
 
-  // Record game outcome & victory/defeat sound once
   useEffect(() => {
     if (!winner || !humanPlayer || recordedWinRef.current) return;
     recordedWinRef.current = true;
@@ -173,15 +177,12 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [logs]);
 
-  const appendLog = useCallback(
-    (entry: Omit<LogEntry, 'id'>) => {
-      setLogs((prev) => [
-        ...prev,
-        { ...entry, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` },
-      ]);
-    },
-    []
-  );
+  const appendLog = useCallback((entry: Omit<LogEntry, 'id'>) => {
+    setLogs((prev) => [
+      ...prev,
+      { ...entry, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` },
+    ]);
+  }, []);
 
   const buildAIContext = useCallback(
     (overridePlayers?: Player[], overrideLogs?: LogEntry[]): WerewolfAIContext => ({
@@ -197,14 +198,13 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     [day, players, logs, seerChecks, witchAntidote, witchPoison, suspicion, lastNightDead]
   );
 
-  /* ==================== START GAME ==================== */
   const startGame = () => {
     runIdRef.current += 1;
     recordedWinRef.current = false;
+    setShowConfig(false);
     const roles = shuffle(getModeRoles(mode));
     const names = shuffle(AI_NAMES);
 
-    // Assign human to seat 1
     let humanRole = roles[0];
     if (preferredRole !== 'random' && roles.includes(preferredRole)) {
       const idx = roles.indexOf(preferredRole);
@@ -277,7 +277,6 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     setPhase('night_wolf');
   };
 
-  /* ==================== NIGHT RESOLVER ==================== */
   const resolveNightAndStartDay = useCallback(
     (finalNight: NightState, currentPlayers: Player[], currentDay: number) => {
       const deadSeats: number[] = [];
@@ -331,7 +330,8 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
           day: currentDay,
           channel: 'system',
           speakerName: '法官',
-          content: win === 'good' ? '所有狼人已被放逐，好人阵营获胜！' : '狼人数量已占优，狼人阵营获胜！',
+          content:
+            win === 'good' ? '所有狼人已被放逐，好人阵营获胜！' : '狼人数量已占优，狼人阵营获胜！',
         });
         return;
       }
@@ -350,7 +350,6 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     [appendLog]
   );
 
-  /* ==================== NIGHT PHASE AUTOMATION ==================== */
   useEffect(() => {
     const currentRun = runIdRef.current;
     let cancelled = false;
@@ -361,15 +360,19 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         setPhase('night_seer');
         return;
       }
-      // If human is an alive werewolf, wait for human to pick target
       if (humanPlayer?.alive && humanPlayer.role === 'werewolf') return;
 
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 650));
+      await new Promise((r) => setTimeout(r, 600));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const leadWolf = aliveWolves[0];
-      const decision = await decideWolfTarget(leadWolf, buildAIContext(), effectiveUseLLM, llmConfig);
+      const decision = await decideWolfTarget(
+        leadWolf,
+        buildAIContext(),
+        effectiveUseLLM,
+        llmConfig
+      );
       if (cancelled || runIdRef.current !== currentRun) return;
 
       setNightState((prev) => ({ ...prev, wolfTarget: decision.targetSeat }));
@@ -383,10 +386,10 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         setPhase('night_witch');
         return;
       }
-      if (seer.isHuman) return; // Wait for human seer click
+      if (seer.isHuman) return;
 
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 450));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const targetSeat = programSeerTarget(seer, buildAIContext());
@@ -408,10 +411,10 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         resolveNightAndStartDay(nightState, players, day);
         return;
       }
-      if (witch.isHuman) return; // Wait for human witch decision
+      if (witch.isHuman) return;
 
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 550));
+      await new Promise((r) => setTimeout(r, 500));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const action = programWitchAction(witch, nightState.wolfTarget, buildAIContext());
@@ -448,7 +451,6 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     resolveNightAndStartDay,
   ]);
 
-  /* ==================== HUNTER PHASE AUTOMATION ==================== */
   useEffect(() => {
     if (phase !== 'day_hunter' || !hunterContext) return;
     const hunter = players.find((p) => p.seat === hunterContext.seat);
@@ -459,7 +461,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
 
     const runAIHunter = async () => {
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 800));
+      await new Promise((r) => setTimeout(r, 750));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const target = programHunterShoot(hunter, buildAIContext());
@@ -473,6 +475,26 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, hunterContext]);
+
+  const startNextNight = useCallback(
+    (nextDay: number) => {
+      setDay(nextDay);
+      setNightState({
+        wolfTarget: null,
+        seerTarget: null,
+        witchSaved: false,
+        witchPoisonTarget: null,
+      });
+      appendLog({
+        day: nextDay,
+        channel: 'system',
+        speakerName: '法官',
+        content: `天黑请闭眼，第 ${nextDay} 夜降临。`,
+      });
+      setPhase('night_wolf');
+    },
+    [appendLog]
+  );
 
   const finishHunterShot = (targetSeat: number | null) => {
     if (!hunterContext) return;
@@ -525,7 +547,6 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     }
   };
 
-  /* ==================== DAY DISCUSSION AUTOMATION ==================== */
   const advanceSpeaker = useCallback(
     (finishedSeat: number, queue: number[]) => {
       const idx = queue.indexOf(finishedSeat);
@@ -553,7 +574,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       advanceSpeaker(currentSpeakerSeat, speakQueue);
       return;
     }
-    if (speaker.isHuman) return; // Wait for human speech input
+    if (speaker.isHuman) return;
 
     const currentRun = runIdRef.current;
     let cancelled = false;
@@ -561,7 +582,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     const runAISpeech = async () => {
       setBusy(true);
       if (!effectiveUseLLM) {
-        await new Promise((r) => setTimeout(r, 850));
+        await new Promise((r) => setTimeout(r, 750));
       }
       if (cancelled || runIdRef.current !== currentRun) return;
 
@@ -605,27 +626,6 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     advanceSpeaker,
   ]);
 
-  /* ==================== VOTING & EXILE ==================== */
-  const startNextNight = useCallback(
-    (nextDay: number) => {
-      setDay(nextDay);
-      setNightState({
-        wolfTarget: null,
-        seerTarget: null,
-        witchSaved: false,
-        witchPoisonTarget: null,
-      });
-      appendLog({
-        day: nextDay,
-        channel: 'system',
-        speakerName: '法官',
-        content: `天黑请闭眼，第 ${nextDay} 夜降临。`,
-      });
-      setPhase('night_wolf');
-    },
-    [appendLog]
-  );
-
   const finalizeVotes = useCallback(
     async (humanVote: number | null | 'skip_human') => {
       const currentRun = runIdRef.current;
@@ -639,7 +639,6 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       const aliveAIs = players.filter((p) => p.alive && !p.isHuman);
       const ctx = buildAIContext();
 
-      // Gather AI votes in parallel
       const aiResults = await Promise.all(
         aliveAIs.map(async (ai) => {
           const res = await decideVote(ai, ctx, effectiveUseLLM, llmConfig);
@@ -655,7 +654,6 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
 
       setVotes(allVotes);
 
-      // Tally votes
       const tally: Record<number, number> = {};
       const detailLines: string[] = [];
       Object.entries(allVotes).forEach(([voterStr, target]) => {
@@ -694,7 +692,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
           speakerName: '法官',
           content: '平票或无人得票，今日无人被放逐。',
         });
-        await new Promise((r) => setTimeout(r, 900));
+        await new Promise((r) => setTimeout(r, 850));
         if (runIdRef.current !== currentRun) return;
         setBusy(false);
         startNextNight(day + 1);
@@ -726,7 +724,8 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
           day,
           channel: 'system',
           speakerName: '法官',
-          content: win === 'good' ? '所有狼人已被放逐，好人阵营获胜！' : '狼人数量占优，狼人阵营获胜！',
+          content:
+            win === 'good' ? '所有狼人已被放逐，好人阵营获胜！' : '狼人数量占优，狼人阵营获胜！',
         });
         return;
       }
@@ -738,7 +737,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         return;
       }
 
-      await new Promise((r) => setTimeout(r, 900));
+      await new Promise((r) => setTimeout(r, 850));
       if (runIdRef.current !== currentRun) return;
       setBusy(false);
       startNextNight(day + 1);
@@ -755,14 +754,12 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     ]
   );
 
-  // Auto-resolve vote if human is already dead
   useEffect(() => {
     if (phase === 'day_vote' && humanPlayer && !humanPlayer.alive && !busy) {
       finalizeVotes('skip_human');
     }
   }, [phase, humanPlayer, busy, finalizeVotes]);
 
-  /* ==================== HUMAN ACTION HANDLERS ==================== */
   const handleHumanWolfKill = (targetSeat: number) => {
     const targetPl = players.find((p) => p.seat === targetSeat);
     appendLog({
@@ -851,7 +848,6 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     advanceSpeaker(humanPlayer.seat, speakQueue);
   };
 
-  /* ==================== RENDER HELPERS ==================== */
   const canSeeRole = (p: Player) => {
     if (phase === 'game_over') return true;
     if (p.isHuman) return true;
@@ -868,79 +864,82 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
   const isNight =
     phase === 'night_wolf' || phase === 'night_seer' || phase === 'night_witch';
 
-  /* ==================== SETUP SCREEN ==================== */
+  /* ==================== SETUP SCREEN (CENTERED SINGLE SCREEN) ==================== */
   if (phase === 'setup') {
-    const modeRoles = mode === '6p'
-      ? (['random', 'werewolf', 'seer', 'witch', 'villager'] as const)
-      : (['random', 'werewolf', 'seer', 'witch', 'hunter', 'villager'] as const);
+    const modeRoles =
+      mode === '6p'
+        ? (['random', 'werewolf', 'seer', 'witch', 'villager'] as const)
+        : (['random', 'werewolf', 'seer', 'witch', 'hunter', 'villager'] as const);
 
     return (
-      <div className="max-w-3xl mx-auto px-4 py-10">
-        <div className="rounded-3xl border border-stone-800 bg-gradient-to-b from-stone-900/95 to-stone-950 p-6 sm:p-8 shadow-2xl space-y-6">
+      <div className="h-full w-full overflow-hidden flex items-center justify-center p-4 bg-stone-50">
+        <div className="w-full max-w-2xl rounded-3xl border border-stone-200 bg-white p-6 sm:p-7 shadow-sm space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-medium mb-3">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-medium mb-2">
                 <Moon className="w-3.5 h-3.5" />
                 单人沉浸式 AI 狼人杀
               </div>
-              <h2 className="text-2xl font-serif font-bold text-stone-100">月夜狼影 · 创建牌局</h2>
-              <p className="text-sm text-stone-400 mt-1">
-                支持内置逻辑推断程序 AI 零门槛开玩；配置大模型后，每位 AI 玩家将独立思考、演戏与辩论。
+              <h2 className="text-xl sm:text-2xl font-serif font-bold text-stone-900">
+                月夜狼影 · 创建牌局
+              </h2>
+              <p className="text-xs text-stone-500 mt-1">
+                内置逻辑推断程序 AI 零门槛开玩；配置大模型后，每位 AI 玩家将独立思考与辩论。
               </p>
             </div>
             <button
               onClick={onOpenLLMConfig}
-              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-700 bg-stone-800 text-xs font-medium text-amber-300 hover:bg-stone-700"
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-xs font-medium text-stone-700 hover:bg-stone-100"
             >
-              <Settings2 className="w-4 h-4" />
+              <Settings2 className="w-3.5 h-3.5 text-amber-600" />
               大模型配置
             </button>
           </div>
 
           {/* Mode Selection */}
           <div>
-            <label className="block text-xs font-medium text-stone-400 mb-2">选择板子人数</label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block text-xs font-medium text-stone-600 mb-1.5">选择板子人数</label>
+            <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => {
                   setMode('6p');
                   if (preferredRole === 'hunter') setPreferredRole('random');
                 }}
-                className={`p-4 rounded-2xl border text-left transition-all ${
+                className={`p-3.5 rounded-2xl border text-left transition-all ${
                   mode === '6p'
-                    ? 'border-amber-500 bg-amber-500/10'
-                    : 'border-stone-800 bg-stone-900/60 hover:border-stone-700'
+                    ? 'border-amber-500 bg-amber-50/70'
+                    : 'border-stone-200 bg-white hover:border-stone-300'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-stone-100">6 人速推局</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
-                    推荐体验
+                  <span className="text-sm font-semibold text-stone-900">6 人速推局</span>
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                    推荐
                   </span>
                 </div>
-                <p className="text-xs text-stone-400 mt-1.5">
-                  2 狼人 · 1 预言家 · 1 女巫 · 2 平民（节奏明快，适合快速推理）
+                <p className="text-[11px] text-stone-500 mt-1">
+                  2 狼 · 1 预 · 1 女 · 2 民（节奏明快）
                 </p>
               </button>
 
               <button
                 type="button"
                 onClick={() => setMode('9p')}
-                className={`p-4 rounded-2xl border text-left transition-all ${
+                className={`p-3.5 rounded-2xl border text-left transition-all ${
                   mode === '9p'
-                    ? 'border-amber-500 bg-amber-500/10'
-                    : 'border-stone-800 bg-stone-900/60 hover:border-stone-700'
+                    ? 'border-amber-500 bg-amber-50/70'
+                    : 'border-stone-200 bg-white hover:border-stone-300'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-stone-100">9 人标准局</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">
+                  <span className="text-sm font-semibold text-stone-900">9 人标准局</span>
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
                     完整神职
                   </span>
                 </div>
-                <p className="text-xs text-stone-400 mt-1.5">
-                  3 狼人 · 1 预言家 · 1 女巫 · 1 猎人 · 3 平民（经典博弈对抗）
+                <p className="text-[11px] text-stone-500 mt-1">
+                  3 狼 · 1 预 · 1 女 · 1 猎 · 3 民
                 </p>
               </button>
             </div>
@@ -948,17 +947,17 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
 
           {/* Role Preference */}
           <div>
-            <label className="block text-xs font-medium text-stone-400 mb-2">你的身份分配</label>
+            <label className="block text-xs font-medium text-stone-600 mb-1.5">你的身份分配</label>
             <div className="flex flex-wrap gap-2">
               {modeRoles.map((r) => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => setPreferredRole(r)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                     preferredRole === r
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-200'
-                      : 'border-stone-700/80 bg-stone-800/50 text-stone-300 hover:border-stone-600'
+                      ? 'border-amber-500 bg-amber-50 text-amber-800'
+                      : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                   }`}
                 >
                   {r === 'random' ? '随机分配' : `体验：${ROLE_INFO[r].name}`}
@@ -969,21 +968,23 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
 
           {/* AI Engine */}
           <div>
-            <label className="block text-xs font-medium text-stone-400 mb-2">AI 玩家驱动引擎</label>
+            <label className="block text-xs font-medium text-stone-600 mb-1.5">
+              AI 玩家驱动引擎
+            </label>
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => setAiEngineMode('program')}
-                className={`flex items-center gap-2.5 p-3.5 rounded-xl border text-left transition-colors ${
+                className={`flex items-center gap-2.5 p-3 rounded-xl border text-left transition-colors ${
                   !effectiveUseLLM
-                    ? 'border-amber-500 bg-amber-500/15 text-amber-100'
-                    : 'border-stone-800 bg-stone-900/60 text-stone-400'
+                    ? 'border-amber-500 bg-amber-50/70 text-stone-900'
+                    : 'border-stone-200 bg-white text-stone-500'
                 }`}
               >
-                <Cpu className="w-5 h-5 text-amber-400 shrink-0" />
+                <Cpu className="w-4 h-4 text-amber-600 shrink-0" />
                 <div>
                   <div className="text-xs font-semibold">内置程序 AI</div>
-                  <div className="text-[11px] opacity-75">零延迟、信念推断、离线畅玩</div>
+                  <div className="text-[11px] opacity-75">零延迟、信念推断</div>
                 </div>
               </button>
               <button
@@ -992,19 +993,19 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
                   if (!llmAvailable) onOpenLLMConfig();
                   else setAiEngineMode('llm');
                 }}
-                className={`flex items-center gap-2.5 p-3.5 rounded-xl border text-left transition-colors ${
+                className={`flex items-center gap-2.5 p-3 rounded-xl border text-left transition-colors ${
                   effectiveUseLLM
-                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-100'
-                    : 'border-stone-800 bg-stone-900/60 text-stone-400'
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
+                    : 'border-stone-200 bg-white text-stone-500'
                 }`}
               >
-                <Sparkles className="w-5 h-5 text-emerald-400 shrink-0" />
+                <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
                 <div>
                   <div className="text-xs font-semibold">
                     {llmAvailable ? `大模型 (${llmConfig.model})` : '配置大模型 AI'}
                   </div>
                   <div className="text-[11px] opacity-75">
-                    {llmAvailable ? '自然辩论发言与高阶伪装' : '点击填写 API Key 启用'}
+                    {llmAvailable ? '自然辩论发言与伪装' : '点击填写 API Key'}
                   </div>
                 </div>
               </button>
@@ -1014,7 +1015,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
           <button
             type="button"
             onClick={startGame}
-            className="w-full py-3.5 rounded-xl font-semibold text-sm bg-gradient-to-r from-amber-500 to-orange-500 text-stone-950 hover:from-amber-400 hover:to-orange-400 transition-all shadow-lg shadow-amber-500/20"
+            className="w-full py-3 rounded-xl font-semibold text-sm bg-stone-900 text-white hover:bg-stone-800 transition-colors shadow-sm"
           >
             发牌入座 · 开始游戏
           </button>
@@ -1023,7 +1024,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     );
   }
 
-  /* ==================== ACTIVE GAME TABLE ==================== */
+  /* ==================== ACTIVE GAME TABLE (CENTERED SINGLE SCREEN) ==================== */
   const humanTurnToSpeak =
     phase === 'day_discuss' && humanPlayer?.alive && currentSpeakerSeat === humanPlayer.seat;
   const humanTurnToVote = phase === 'day_vote' && humanPlayer?.alive && !busy;
@@ -1033,507 +1034,593 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     phase === 'night_seer' && humanPlayer?.alive && humanPlayer.role === 'seer';
   const humanTurnWitch =
     phase === 'night_witch' && humanPlayer?.alive && humanPlayer.role === 'witch';
-  const humanTurnHunter =
-    phase === 'day_hunter' && hunterContext?.seat === humanPlayer?.seat;
+  const humanTurnHunter = phase === 'day_hunter' && hunterContext?.seat === humanPlayer?.seat;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-5">
-      {/* Top Phase Banner */}
-      <div
-        className={`mb-5 rounded-2xl border px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
-          isNight
-            ? 'bg-indigo-950/45 border-indigo-800/60'
-            : phase === 'game_over'
-            ? 'bg-amber-950/45 border-amber-700/60'
-            : 'bg-stone-900/90 border-stone-800'
-        }`}
-      >
-        <div className="flex items-center gap-3">
-          {isNight ? (
-            <Moon className="w-5 h-5 text-indigo-400" />
-          ) : phase === 'game_over' ? (
-            <Trophy className="w-5 h-5 text-amber-400" />
-          ) : (
-            <Sun className="w-5 h-5 text-amber-400" />
-          )}
-          <div>
-            <div className="text-sm font-semibold text-stone-100">
-              第 {day} {isNight ? '夜' : '天'} ·{' '}
-              {phase === 'night_wolf' && '狼人袭击阶段'}
-              {phase === 'night_seer' && '预言家查验阶段'}
-              {phase === 'night_witch' && '女巫用药阶段'}
-              {phase === 'day_hunter' && '猎人开枪阶段'}
-              {phase === 'day_discuss' && '白天自由发言'}
-              {phase === 'day_vote' && '放逐投票阶段'}
-              {phase === 'game_over' &&
-                (winner === 'good' ? '好人阵营胜利！' : '狼人阵营胜利！')}
-            </div>
-            {humanPlayer && (
-              <div className="text-xs text-stone-400 mt-0.5 flex flex-wrap items-center gap-2">
-                <span>
-                  你的身份：
-                  <strong className="text-amber-300">{ROLE_INFO[humanPlayer.role].name}</strong>
-                </span>
-                <span>·</span>
-                <span>{humanPlayer.alive ? '存活' : '已出局（观战中）'}</span>
-                {humanPlayer.role === 'witch' && (
-                  <>
-                    <span>·</span>
-                    <span className="text-purple-300">
-                      解药{witchAntidote ? '✓' : '✗'} / 毒药{witchPoison ? '✓' : '✗'}
-                    </span>
-                  </>
-                )}
-                {humanPlayer.role === 'seer' && seerChecks.length > 0 && (
-                  <>
-                    <span>·</span>
-                    <span className="text-sky-300">已查验 {seerChecks.length} 人</span>
-                  </>
-                )}
-              </div>
+    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center p-2.5 sm:p-4 bg-stone-50">
+      <div className="w-full max-w-6xl h-full max-h-[760px] flex flex-col gap-3 min-h-0">
+        {/* Top Phase Banner */}
+        <div
+          className={`shrink-0 rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm transition-colors ${
+            isNight
+              ? 'bg-indigo-50/90 border-indigo-200'
+              : phase === 'game_over'
+              ? 'bg-amber-50 border-amber-300'
+              : 'bg-white border-stone-200'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {isNight ? (
+              <Moon className="w-4 h-4 text-indigo-600" />
+            ) : phase === 'game_over' ? (
+              <Trophy className="w-4 h-4 text-amber-600" />
+            ) : (
+              <Sun className="w-4 h-4 text-amber-500" />
             )}
+            <div>
+              <div className="text-xs sm:text-sm font-semibold text-stone-900 leading-tight">
+                第 {day} {isNight ? '夜' : '天'} ·{' '}
+                {phase === 'night_wolf' && '狼人袭击阶段'}
+                {phase === 'night_seer' && '预言家查验阶段'}
+                {phase === 'night_witch' && '女巫用药阶段'}
+                {phase === 'day_hunter' && '猎人开枪阶段'}
+                {phase === 'day_discuss' && '白天自由发言'}
+                {phase === 'day_vote' && '放逐投票阶段'}
+                {phase === 'game_over' &&
+                  (winner === 'good' ? '好人阵营胜利！' : '狼人阵营胜利！')}
+              </div>
+              {humanPlayer && (
+                <div className="text-[11px] text-stone-500 flex flex-wrap items-center gap-1.5 mt-0.5">
+                  <span>
+                    你的身份：
+                    <strong className="text-amber-700">{ROLE_INFO[humanPlayer.role].name}</strong>
+                  </span>
+                  <span>·</span>
+                  <span>{humanPlayer.alive ? '存活' : '已出局（观战中）'}</span>
+                  {humanPlayer.role === 'witch' && (
+                    <>
+                      <span>·</span>
+                      <span className="text-purple-700 font-medium">
+                        解药{witchAntidote ? '✓' : '✗'} / 毒药{witchPoison ? '✓' : '✗'}
+                      </span>
+                    </>
+                  )}
+                  {humanPlayer.role === 'seer' && seerChecks.length > 0 && (
+                    <>
+                      <span>·</span>
+                      <span className="text-sky-700 font-medium">
+                        已查验 {seerChecks.length} 人
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {busy && (
+              <span className="inline-flex items-center gap-1 text-xs text-amber-700 px-2 py-1 rounded-lg bg-amber-100/80">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span className="hidden sm:inline">
+                  {effectiveUseLLM ? '大模型思考中' : 'AI 推演中'}
+                </span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                runIdRef.current += 1;
+                setPhase('setup');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-stone-200 bg-white text-stone-700 hover:bg-stone-100"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              重开
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowConfig((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                showConfig
+                  ? 'border-amber-500 bg-amber-500 text-white'
+                  : 'border-stone-300 bg-stone-900 text-white hover:bg-stone-800'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{showConfig ? '隐藏配置' : '配置'}</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {busy && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-amber-300 px-2.5 py-1 rounded-lg bg-amber-500/10">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              {effectiveUseLLM ? '大模型思考中...' : 'AI 推演中...'}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              runIdRef.current += 1;
-              setPhase('setup');
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            重开新局
-          </button>
-        </div>
-      </div>
+        {/* Main Centered Split (Fits remaining viewport height, zero page scroll) */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
+          {/* Left: Seats + Action Console */}
+          <div className="lg:col-span-7 flex flex-col gap-3 min-h-0">
+            {/* Compact Player Seat Grid */}
+            <div className="grid grid-cols-3 gap-2.5 flex-1 min-h-0 overflow-y-auto pr-0.5 content-start">
+              {players.map((p) => {
+                const isSpeaking = phase === 'day_discuss' && currentSpeakerSeat === p.seat;
+                const roleVisible = canSeeRole(p);
+                const checkedRecord =
+                  humanPlayer?.role === 'seer'
+                    ? seerChecks.find((c) => c.targetSeat === p.seat)
+                    : undefined;
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left: Seats & Action Console */}
-        <div className="lg:col-span-7 space-y-5">
-          {/* Player Seat Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {players.map((p) => {
-              const isSpeaking = phase === 'day_discuss' && currentSpeakerSeat === p.seat;
-              const roleVisible = canSeeRole(p);
-              const checkedRecord =
-                humanPlayer?.role === 'seer'
-                  ? seerChecks.find((c) => c.targetSeat === p.seat)
-                  : undefined;
-
-              return (
-                <div
-                  key={p.seat}
-                  className={`relative rounded-2xl border p-3.5 transition-all ${
-                    !p.alive
-                      ? 'bg-stone-950/70 border-stone-800/60 opacity-55'
-                      : isSpeaking
-                      ? 'bg-amber-950/35 border-amber-500 shadow-lg shadow-amber-500/10'
-                      : p.isHuman
-                      ? 'bg-stone-900/95 border-amber-500/45'
-                      : 'bg-stone-900/80 border-stone-800'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
-                          !p.alive
-                            ? 'bg-stone-800 text-stone-500'
-                            : p.isHuman
-                            ? 'bg-amber-500 text-stone-950'
-                            : 'bg-stone-800 text-stone-200'
-                        }`}
-                      >
-                        {p.seat}
-                      </span>
-                      <div>
-                        <div className="text-sm font-semibold text-stone-100 leading-tight">
-                          {p.name}
-                          {p.isHuman && (
-                            <span className="ml-1 text-[10px] text-amber-400">(你)</span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-stone-500">
-                          {p.isHuman ? '人类玩家' : p.personality}
+                return (
+                  <div
+                    key={p.seat}
+                    className={`rounded-2xl border p-2.5 sm:p-3 transition-all ${
+                      !p.alive
+                        ? 'bg-stone-100 border-stone-200 opacity-60'
+                        : isSpeaking
+                        ? 'bg-amber-50 border-amber-400 shadow-sm ring-2 ring-amber-200'
+                        : p.isHuman
+                        ? 'bg-white border-amber-400/80 shadow-sm'
+                        : 'bg-white border-stone-200 shadow-sm'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 mb-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                            !p.alive
+                              ? 'bg-stone-300 text-stone-600'
+                              : p.isHuman
+                              ? 'bg-amber-500 text-white'
+                              : 'bg-stone-900 text-white'
+                          }`}
+                        >
+                          {p.seat}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-stone-900 truncate leading-tight">
+                            {p.name}
+                            {p.isHuman && (
+                              <span className="ml-0.5 text-[10px] text-amber-600">(你)</span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-stone-400 truncate">
+                            {p.isHuman ? '人类玩家' : p.personality}
+                          </div>
                         </div>
                       </div>
+
+                      {!p.alive && <Skull className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
+                      {isSpeaking && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 font-medium shrink-0">
+                          发言
+                        </span>
+                      )}
                     </div>
 
-                    {!p.alive && <Skull className="w-4 h-4 text-rose-400/80" />}
-                    {isSpeaking && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-medium">
-                        发言中
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1">
+                      {roleVisible ? (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded border font-medium ${
+                            LIGHT_ROLE_BADGES[p.role]
+                          }`}
+                        >
+                          {ROLE_INFO[p.role].name}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded border border-stone-200 bg-stone-50 text-stone-500">
+                          身份未知
+                        </span>
+                      )}
+
+                      {checkedRecord && (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                            checkedRecord.isWolf
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {checkedRecord.isWolf ? '狼人' : '金水'}
+                        </span>
+                      )}
+
+                      {!p.alive && p.deathCause && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-stone-200 text-stone-600">
+                          {p.deathCause === 'wolf' && '被刀'}
+                          {p.deathCause === 'poison' && '被毒'}
+                          {p.deathCause === 'vote' && '放逐'}
+                          {p.deathCause === 'hunter' && '中枪'}
+                        </span>
+                      )}
+
+                      {votes[p.seat] !== undefined && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                          {votes[p.seat] === null ? '弃票' : `投${votes[p.seat]}号`}
+                        </span>
+                      )}
+                    </div>
                   </div>
+                );
+              })}
+            </div>
 
-                  {/* Role & Status Badges */}
-                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                    {roleVisible ? (
-                      <span
-                        className={`text-[11px] px-2 py-0.5 rounded-md border font-medium ${
-                          ROLE_INFO[p.role].badgeClass
-                        }`}
-                      >
-                        {ROLE_INFO[p.role].name}
-                      </span>
-                    ) : (
-                      <span className="text-[11px] px-2 py-0.5 rounded-md border border-stone-700/80 bg-stone-800/60 text-stone-400">
-                        身份未知
-                      </span>
-                    )}
-
-                    {checkedRecord && (
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
-                          checkedRecord.isWolf
-                            ? 'bg-rose-500/25 text-rose-300'
-                            : 'bg-emerald-500/25 text-emerald-300'
-                        }`}
-                      >
-                        {checkedRecord.isWolf ? '已验:狼人' : '已验:金水'}
-                      </span>
-                    )}
-
-                    {!p.alive && p.deathCause && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-stone-800 text-stone-400">
-                        {p.deathCause === 'wolf' && '被刀'}
-                        {p.deathCause === 'poison' && '被毒'}
-                        {p.deathCause === 'vote' && '被放逐'}
-                        {p.deathCause === 'hunter' && '中枪'}
-                      </span>
-                    )}
-
-                    {votes[p.seat] !== undefined && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                        {votes[p.seat] === null ? '上轮弃票' : `投→${votes[p.seat]}号`}
-                      </span>
-                    )}
+            {/* Action Console */}
+            <div className="shrink-0 rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
+              {humanTurnWolf && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-700">
+                    <Skull className="w-4 h-4" />
+                    狼人请睁眼：选择今晚袭击目标
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {players
+                      .filter((p) => p.alive && p.role !== 'werewolf')
+                      .map((p) => (
+                        <button
+                          key={p.seat}
+                          type="button"
+                          onClick={() => handleHumanWolfKill(p.seat)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition-colors"
+                        >
+                          袭击 {p.seat}号 ({p.name})
+                        </button>
+                      ))}
                   </div>
                 </div>
-              );
-            })}
-          </div>
+              )}
 
-          {/* Interactive Action Console */}
-          <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5">
-            {/* 1. Human Wolf Night Kill */}
-            {humanTurnWolf && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-rose-300">
-                  <Skull className="w-4 h-4" />
-                  狼人请睁眼：选择今晚要袭击的目标
+              {humanTurnSeer && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-700">
+                    <Eye className="w-4 h-4" />
+                    预言家请睁眼：选择今晚查验目标
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {players
+                      .filter((p) => p.alive && !p.isHuman)
+                      .map((p) => (
+                        <button
+                          key={p.seat}
+                          type="button"
+                          onClick={() => handleHumanSeerCheck(p.seat)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-600 hover:text-white transition-colors"
+                        >
+                          查验 {p.seat}号 ({p.name})
+                        </button>
+                      ))}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {players
-                    .filter((p) => p.alive && p.role !== 'werewolf')
-                    .map((p) => (
+              )}
+
+              {humanTurnWitch && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-700">
+                    <FlaskConical className="w-4 h-4" />
+                    女巫请睁眼：今晚 {nightState.wolfTarget}号 遭到狼人袭击
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {witchAntidote && nightState.wolfTarget !== null && (
                       <button
-                        key={p.seat}
                         type="button"
-                        onClick={() => handleHumanWolfKill(p.seat)}
-                        className="px-3.5 py-2 rounded-xl text-xs font-medium border border-rose-500/40 bg-rose-950/40 text-rose-200 hover:bg-rose-600 hover:text-white transition-colors"
+                        onClick={() => handleHumanWitchChoice(true, null)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500"
                       >
-                        袭击 {p.seat}号 ({p.name})
+                        解药救 {nightState.wolfTarget}号
                       </button>
-                    ))}
-                </div>
-              </div>
-            )}
-
-            {/* 2. Human Seer Night Check */}
-            {humanTurnSeer && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-sky-300">
-                  <Eye className="w-4 h-4" />
-                  预言家请睁眼：选择今晚要查验身份的玩家
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {players
-                    .filter((p) => p.alive && !p.isHuman)
-                    .map((p) => (
-                      <button
-                        key={p.seat}
-                        type="button"
-                        onClick={() => handleHumanSeerCheck(p.seat)}
-                        className="px-3.5 py-2 rounded-xl text-xs font-medium border border-sky-500/40 bg-sky-950/40 text-sky-200 hover:bg-sky-600 hover:text-white transition-colors"
-                      >
-                        查验 {p.seat}号 ({p.name})
-                      </button>
-                    ))}
-                </div>
-              </div>
-            )}
-
-            {/* 3. Human Witch Night Action */}
-            {humanTurnWitch && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-purple-300">
-                  <FlaskConical className="w-4 h-4" />
-                  女巫请睁眼：今晚 {nightState.wolfTarget}号 遭到狼人袭击
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {witchAntidote && nightState.wolfTarget !== null && (
+                    )}
                     <button
                       type="button"
-                      onClick={() => handleHumanWitchChoice(true, null)}
-                      className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500"
+                      onClick={() => handleHumanWitchChoice(false, null)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium border border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100"
                     >
-                      使用解药救活 {nightState.wolfTarget}号
+                      不用药
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleHumanWitchChoice(false, null)}
-                    className="px-4 py-2 rounded-xl text-xs font-medium border border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700"
-                  >
-                    今晚不用药
-                  </button>
-                </div>
-                {witchPoison && (
-                  <div className="pt-2 border-t border-stone-800">
-                    <div className="text-xs text-stone-400 mb-2">或使用毒药毒杀一名玩家：</div>
-                    <div className="flex flex-wrap gap-2">
-                      {players
+                    {witchPoison &&
+                      players
                         .filter((p) => p.alive && !p.isHuman)
                         .map((p) => (
                           <button
                             key={p.seat}
                             type="button"
                             onClick={() => handleHumanWitchChoice(false, p.seat)}
-                            className="px-3 py-1.5 rounded-lg text-xs border border-purple-500/40 bg-purple-950/40 text-purple-200 hover:bg-purple-600 hover:text-white"
+                            className="px-2.5 py-1.5 rounded-lg text-xs border border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white"
                           >
-                            毒杀 {p.seat}号 ({p.name})
+                            毒 {p.seat}号
                           </button>
                         ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* 4. Human Hunter Shot */}
-            {humanTurnHunter && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
-                  <Crosshair className="w-4 h-4" />
-                  你倒牌了！作为猎人，你可以开枪带走一名玩家：
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {players
-                    .filter((p) => p.alive && !p.isHuman)
-                    .map((p) => (
-                      <button
-                        key={p.seat}
-                        type="button"
-                        onClick={() => finishHunterShot(p.seat)}
-                        className="px-3.5 py-2 rounded-xl text-xs font-medium border border-amber-500/50 bg-amber-950/40 text-amber-200 hover:bg-amber-500 hover:text-stone-950"
-                      >
-                        开枪带走 {p.seat}号 ({p.name})
-                      </button>
-                    ))}
-                  <button
-                    type="button"
-                    onClick={() => finishHunterShot(null)}
-                    className="px-3.5 py-2 rounded-xl text-xs border border-stone-700 bg-stone-800 text-stone-300"
-                  >
-                    压枪不开
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* 5. Human Day Speech */}
-            {humanTurnToSpeak && (
-              <div className="space-y-3">
-                <div className="text-sm font-semibold text-amber-300">
-                  轮到你（1号）发言！陈述你的推理或伪装：
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {QUICK_SPEECHES.map((s, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setHumanInput(s)}
-                      className="text-[11px] px-2.5 py-1 rounded-lg bg-stone-800 text-stone-300 hover:bg-stone-700 border border-stone-700/70"
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={humanInput}
-                    onChange={(e) => setHumanInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleHumanSpeechSubmit();
-                    }}
-                    placeholder="输入你的发言内容，回车发送..."
-                    className="flex-1 rounded-xl border border-stone-700 bg-stone-950 px-3.5 py-2.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleHumanSpeechSubmit()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 text-stone-950 hover:bg-amber-400"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    发言
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* 6. Human Day Vote */}
-            {humanTurnToVote && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
-                  <Vote className="w-4 h-4" />
-                  投票放逐环节：请选择你认为最可疑的玩家
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {players
-                    .filter((p) => p.alive && !p.isHuman)
-                    .map((p) => (
-                      <button
-                        key={p.seat}
-                        type="button"
-                        onClick={() => finalizeVotes(p.seat)}
-                        className="px-3.5 py-2 rounded-xl text-xs font-medium border border-amber-500/40 bg-stone-800 text-stone-100 hover:bg-amber-500 hover:text-stone-950 transition-colors"
-                      >
-                        投给 {p.seat}号 ({p.name})
-                      </button>
-                    ))}
-                  <button
-                    type="button"
-                    onClick={() => finalizeVotes(null)}
-                    className="px-3.5 py-2 rounded-xl text-xs border border-stone-700 bg-stone-900 text-stone-400 hover:text-stone-200"
-                  >
-                    弃票
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* 7. Game Over */}
-            {phase === 'game_over' && (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-base font-bold text-amber-300">
-                    {winner === 'good' ? '好人阵营大获全胜！' : '狼人阵营统治了村庄！'}
-                  </div>
-                  <p className="text-xs text-stone-400 mt-1">
-                    所有玩家真实身份已在上方座位卡中完整揭晓。
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPhase('setup')}
-                  className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 text-stone-950 hover:bg-amber-400"
-                >
-                  再来一局
-                </button>
-              </div>
-            )}
-
-            {/* 8. Waiting / AI acting state */}
-            {!humanTurnWolf &&
-              !humanTurnSeer &&
-              !humanTurnWitch &&
-              !humanTurnHunter &&
-              !humanTurnToSpeak &&
-              !humanTurnToVote &&
-              phase !== 'game_over' && (
-                <div className="flex items-center justify-between text-xs text-stone-400">
-                  <div className="flex items-center gap-2">
-                    <FastForward className="w-4 h-4 text-amber-400" />
-                    <span>
-                      {humanPlayer && !humanPlayer.alive
-                        ? '你已出局，正在观战 AI 玩家的后续对局...'
-                        : '其他玩家正在行动或发言，请留意右侧对局记录...'}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-stone-500">
-                    <Users className="w-3.5 h-3.5" />
-                    存活 {players.filter((p) => p.alive).length}/{players.length}
                   </div>
                 </div>
               )}
-          </div>
-        </div>
 
-        {/* Right: Live Transcript */}
-        <div className="lg:col-span-5 rounded-2xl border border-stone-800 bg-stone-900/85 flex flex-col h-[560px] overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-stone-800">
-            <div className="flex items-center gap-2 text-xs font-semibold text-stone-200">
-              <Shield className="w-4 h-4 text-amber-400" />
-              对局实况与发言记录
-            </div>
-            <div className="flex gap-1">
-              {(
-                [
-                  ['all', '全部'],
-                  ['public', '公共'],
-                  ['wolf', '密函'],
-                ] as const
-              ).map(([tab, label]) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setActiveLogTab(tab)}
-                  className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
-                    activeLogTab === tab
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'text-stone-400 hover:text-stone-200'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            {filteredLogs.map((l) => (
-              <div
-                key={l.id}
-                className={`rounded-xl p-3 text-xs leading-relaxed border ${
-                  l.channel === 'system'
-                    ? 'bg-stone-800/50 border-stone-700/60 text-amber-200/90'
-                    : l.channel === 'wolf'
-                    ? 'bg-rose-950/35 border-rose-800/50 text-rose-200'
-                    : l.channel === 'private'
-                    ? 'bg-indigo-950/35 border-indigo-800/50 text-indigo-200'
-                    : 'bg-stone-950/70 border-stone-800 text-stone-200'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-semibold text-stone-100">{l.speakerName}</span>
-                  <div className="flex items-center gap-1.5">
-                    {l.byLLM && (
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300">
-                        LLM
-                      </span>
-                    )}
-                    <span className="text-[10px] text-stone-500">第{l.day}天</span>
+              {humanTurnHunter && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                    <Crosshair className="w-4 h-4" />
+                    猎人技能：选择开枪带走一名玩家
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {players
+                      .filter((p) => p.alive && !p.isHuman)
+                      .map((p) => (
+                        <button
+                          key={p.seat}
+                          type="button"
+                          onClick={() => finishHunterShot(p.seat)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-500 hover:text-white"
+                        >
+                          带走 {p.seat}号 ({p.name})
+                        </button>
+                      ))}
+                    <button
+                      type="button"
+                      onClick={() => finishHunterShot(null)}
+                      className="px-3 py-1.5 rounded-lg text-xs border border-stone-200 bg-stone-50 text-stone-600"
+                    >
+                      压枪不开
+                    </button>
                   </div>
                 </div>
-                <p>{l.content}</p>
+              )}
+
+              {humanTurnToSpeak && (
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-amber-800">
+                    轮到你（1号）发言：
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {QUICK_SPEECHES.map((s, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setHumanInput(s)}
+                        className="text-[11px] px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 hover:bg-stone-200"
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={humanInput}
+                      onChange={(e) => setHumanInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleHumanSpeechSubmit();
+                      }}
+                      placeholder="输入发言内容（提及座位号如 3号 会影响 AI 推理）..."
+                      className="flex-1 rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-xs text-stone-900 placeholder-stone-400 focus:border-amber-500 focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleHumanSpeechSubmit()}
+                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-900 text-white hover:bg-stone-800"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      发言
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {humanTurnToVote && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                    <Vote className="w-4 h-4" />
+                    放逐投票：选择你要投出的玩家
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {players
+                      .filter((p) => p.alive && !p.isHuman)
+                      .map((p) => (
+                        <button
+                          key={p.seat}
+                          type="button"
+                          onClick={() => finalizeVotes(p.seat)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-500 hover:text-white transition-colors"
+                        >
+                          投 {p.seat}号 ({p.name})
+                        </button>
+                      ))}
+                    <button
+                      type="button"
+                      onClick={() => finalizeVotes(null)}
+                      className="px-3 py-1.5 rounded-lg text-xs border border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100"
+                    >
+                      弃票
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {phase === 'game_over' && (
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-bold text-amber-800">
+                      {winner === 'good' ? '好人阵营大获全胜！' : '狼人阵营统治了村庄！'}
+                    </div>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      所有玩家真实身份已在上方座位卡揭晓。
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPhase('setup')}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-stone-900 text-white hover:bg-stone-800"
+                  >
+                    再来一局
+                  </button>
+                </div>
+              )}
+
+              {!humanTurnWolf &&
+                !humanTurnSeer &&
+                !humanTurnWitch &&
+                !humanTurnHunter &&
+                !humanTurnToSpeak &&
+                !humanTurnToVote &&
+                phase !== 'game_over' && (
+                  <div className="flex items-center justify-between text-xs text-stone-500">
+                    <div className="flex items-center gap-1.5">
+                      <FastForward className="w-3.5 h-3.5 text-amber-600" />
+                      <span>
+                        {humanPlayer && !humanPlayer.alive
+                          ? '你已出局，正在观战 AI 玩家的后续对局...'
+                          : '其他玩家正在行动或发言，请留意右侧实况记录...'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 text-stone-400">
+                      <Users className="w-3.5 h-3.5" />
+                      {players.filter((p) => p.alive).length}/{players.length}
+                    </div>
+                  </div>
+                )}
+            </div>
+          </div>
+
+          {/* Right: Live Transcript (Internal scroll only) */}
+          <div className="lg:col-span-5 rounded-2xl border border-stone-200 bg-white shadow-sm flex flex-col min-h-0 overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between px-3.5 py-2.5 border-b border-stone-200 bg-stone-50/70">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                <Shield className="w-3.5 h-3.5 text-amber-600" />
+                对局实况与发言记录
               </div>
-            ))}
-            <div ref={logEndRef} />
+              <div className="flex gap-1">
+                {(
+                  [
+                    ['all', '全部'],
+                    ['public', '公共'],
+                    ['wolf', '密函'],
+                  ] as const
+                ).map(([tab, label]) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setActiveLogTab(tab)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                      activeLogTab === tab
+                        ? 'bg-stone-900 text-white'
+                        : 'text-stone-500 hover:text-stone-900'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+              {filteredLogs.map((l) => (
+                <div
+                  key={l.id}
+                  className={`rounded-xl p-2.5 text-xs leading-relaxed border ${
+                    l.channel === 'system'
+                      ? 'bg-amber-50/70 border-amber-200/80 text-stone-800'
+                      : l.channel === 'wolf'
+                      ? 'bg-rose-50 border-rose-200 text-rose-900'
+                      : l.channel === 'private'
+                      ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                      : 'bg-stone-50 border-stone-200/80 text-stone-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-0.5">
+                    <span className="font-semibold text-stone-900">{l.speakerName}</span>
+                    <div className="flex items-center gap-1">
+                      {l.byLLM && (
+                        <span className="text-[10px] px-1 rounded bg-emerald-100 text-emerald-700">
+                          LLM
+                        </span>
+                      )}
+                      <span className="text-[10px] text-stone-400">第{l.day}天</span>
+                    </div>
+                  </div>
+                  <p>{l.content}</p>
+                </div>
+              ))}
+              <div ref={logEndRef} />
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Collapsible Slide-Over Configuration Drawer */}
+      {showConfig && (
+        <div className="fixed inset-y-0 right-0 top-[52px] z-40 w-80 max-w-[90vw] bg-white border-l border-stone-200 shadow-2xl flex flex-col">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 bg-stone-50">
+            <span className="text-sm font-semibold text-stone-900">狼人杀对局配置</span>
+            <button
+              type="button"
+              onClick={() => setShowConfig(false)}
+              className="p-1 rounded-lg text-stone-400 hover:text-stone-800 hover:bg-stone-200/70"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="p-4 space-y-4 overflow-y-auto">
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-medium text-stone-600">AI 玩家驱动引擎</label>
+                <button
+                  type="button"
+                  onClick={onOpenLLMConfig}
+                  className="inline-flex items-center gap-1 text-xs text-amber-600 hover:text-amber-700 font-medium"
+                >
+                  <Settings2 className="w-3 h-3" />
+                  大模型设置
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAiEngineMode('program')}
+                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium border ${
+                    !effectiveUseLLM
+                      ? 'border-amber-500 bg-amber-50 text-amber-800'
+                      : 'border-stone-200 bg-white text-stone-600'
+                  }`}
+                >
+                  <Cpu className="w-3.5 h-3.5" />
+                  程序 AI
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!llmAvailable) onOpenLLMConfig();
+                    else setAiEngineMode('llm');
+                  }}
+                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium border ${
+                    effectiveUseLLM
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                      : 'border-stone-200 bg-white text-stone-600'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {llmAvailable ? '大模型 AI' : '去配置'}
+                </button>
+              </div>
+            </div>
+
+            {humanPlayer && (
+              <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-xs space-y-1">
+                <div className="font-semibold text-stone-900">
+                  我的身份：{ROLE_INFO[humanPlayer.role].name}
+                </div>
+                <p className="text-stone-600 leading-relaxed">
+                  {ROLE_INFO[humanPlayer.role].desc}
+                </p>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                runIdRef.current += 1;
+                setShowConfig(false);
+                setPhase('setup');
+              }}
+              className="w-full py-2 rounded-xl text-xs font-semibold bg-stone-900 text-white hover:bg-stone-800"
+            >
+              返回创建新牌局
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

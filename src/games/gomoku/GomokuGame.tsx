@@ -10,6 +10,8 @@ import {
   Settings2,
   Lightbulb,
   Hash,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import {
   BOARD_SIZE,
@@ -68,6 +70,7 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
   const [hoverCell, setHoverCell] = useState<[number, number] | null>(null);
   const [showNumbers, setShowNumbers] = useState(false);
   const [hintCell, setHintCell] = useState<[number, number] | null>(null);
+  const [showConfig, setShowConfig] = useState(false);
 
   const gameIdRef = useRef(0);
   const recordedWinRef = useRef(false);
@@ -81,7 +84,6 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
     }
   }, [llmAvailable, aiEngineMode]);
 
-  // Play win/lose sound & record stats once per game
   useEffect(() => {
     if (!winner || recordedWinRef.current) return;
     recordedWinRef.current = true;
@@ -149,7 +151,6 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
     []
   );
 
-  // Trigger AI move when it's AI's turn
   useEffect(() => {
     if (winner || turn !== aiStone) return;
 
@@ -181,9 +182,7 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
 
         if (cancelled || gameIdRef.current !== currentGameId) return;
 
-        if (result.warning) {
-          setWarningMsg(result.warning);
-        }
+        if (result.warning) setWarningMsg(result.warning);
         setLastAiNote(result.reason);
         applyMove(result.row, result.col, aiStone, {
           reason: result.reason,
@@ -237,7 +236,7 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
     if (winner || aiThinking || turn !== humanStone) return;
     const rec = computeProgramGomokuMove(board, humanStone, 'medium');
     setHintCell([rec.row, rec.col]);
-    setLastAiNote(`💡 战术提示：建议落子 ${coordToLabel(rec.row, rec.col)}。${rec.reason}`);
+    setLastAiNote(`战术提示：建议落子 ${coordToLabel(rec.row, rec.col)}。${rec.reason}`);
   };
 
   const lastMove = moves.length > 0 ? moves[moves.length - 1] : null;
@@ -252,235 +251,311 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
       ? 0
       : evaluateGomokuAdvantage(board, humanStone);
 
+  const boardSizeStyle = {
+    width: 'min(calc(100vh - 156px), calc(100vw - 24px), 620px)',
+    height: 'min(calc(100vh - 156px), calc(100vw - 24px), 620px)',
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Board */}
-        <div className="lg:col-span-8 flex flex-col items-center">
-          {/* Status & Advantage Strip */}
-          <div className="w-full max-w-[620px] mb-3 rounded-xl bg-stone-900/90 border border-stone-800 px-4 py-2.5 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <span
-                  className={`w-3.5 h-3.5 rounded-full shadow-inner ${
-                    turn === 1
-                      ? 'bg-stone-950 ring-2 ring-amber-400/80'
-                      : 'bg-stone-100 ring-2 ring-amber-400/80'
-                  }`}
-                />
-                <span className="text-sm font-medium text-stone-100">
-                  {winner === 'draw'
-                    ? '平局！棋盘已满'
-                    : winner
-                    ? `${winner === humanStone ? '恭喜你获胜！' : 'AI 获胜！'} (${
-                        winner === 1 ? '黑棋' : '白棋'
-                      }五连)`
-                    : aiThinking
-                    ? `${effectiveUseLLM ? '大模型' : '程序 AI'} 正在思考...`
-                    : turn === humanStone
-                    ? `轮到你落子 (${humanStone === 1 ? '黑棋' : '白棋'})`
-                    : '等待 AI 落子'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-stone-400">
-                {aiThinking && <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />}
-                <span>第 {moves.length} 手</span>
-              </div>
+    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-3 py-2 bg-stone-50">
+      {/* Centered Game Column */}
+      <div
+        className="flex flex-col items-center gap-2"
+        style={{ width: 'min(calc(100vh - 156px), calc(100vw - 24px), 620px)' }}
+      >
+        {/* Compact Top HUD */}
+        <div className="w-full rounded-xl bg-white border border-stone-200 px-3 py-2 shadow-sm space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`w-3 h-3 rounded-full shrink-0 ${
+                  turn === 1
+                    ? 'bg-stone-900 ring-2 ring-amber-400'
+                    : 'bg-white border border-stone-400 ring-2 ring-amber-400'
+                }`}
+              />
+              <span className="text-xs sm:text-sm font-semibold text-stone-800 truncate">
+                {winner === 'draw'
+                  ? '平局！棋盘已满'
+                  : winner
+                  ? `${winner === humanStone ? '恭喜你获胜！' : 'AI 获胜！'} (${
+                      winner === 1 ? '黑棋' : '白棋'
+                    }五连)`
+                  : aiThinking
+                  ? `${effectiveUseLLM ? '大模型' : '程序 AI'} 思考中...`
+                  : turn === humanStone
+                  ? `轮到你落子 (${humanStone === 1 ? '黑棋' : '白棋'})`
+                  : '等待 AI 落子'}
+              </span>
+              {aiThinking && <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600 shrink-0" />}
             </div>
 
-            {/* Live Advantage Bar */}
-            <div className="flex items-center gap-2 text-[11px] text-stone-400">
-              <span className="shrink-0">我方 {advantage}%</span>
-              <div className="flex-1 h-1.5 rounded-full bg-stone-800 overflow-hidden flex">
-                <div
-                  className="bg-gradient-to-r from-emerald-500 to-amber-400 transition-all duration-300"
-                  style={{ width: `${advantage}%` }}
-                />
-                <div
-                  className="bg-rose-500/80 transition-all duration-300"
-                  style={{ width: `${100 - advantage}%` }}
-                />
-              </div>
-              <span className="shrink-0">AI {100 - advantage}%</span>
+            {/* Quick Action Buttons */}
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleHint}
+                disabled={!!winner || aiThinking || turn !== humanStone}
+                title="落子提示"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 disabled:opacity-40 transition-colors"
+              >
+                <Lightbulb className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">提示</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={aiThinking || moves.length === 0}
+                title="悔棋"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border border-stone-200 bg-white text-stone-700 hover:bg-stone-100 disabled:opacity-40 transition-colors"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">悔棋</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => resetGame(humanStone)}
+                title="重新开始"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border border-stone-200 bg-white text-stone-700 hover:bg-stone-100 transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">重开</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowConfig((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  showConfig
+                    ? 'border-amber-500 bg-amber-500 text-white'
+                    : 'border-stone-300 bg-stone-900 text-white hover:bg-stone-800'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>{showConfig ? '隐藏配置' : '配置'}</span>
+              </button>
             </div>
           </div>
 
-          {/* Wooden 15x15 Board */}
-          <div className="w-full max-w-[620px] aspect-square wood-board rounded-2xl p-4 sm:p-6 relative select-none border-4 border-amber-950/70">
-            <div className="w-full h-full relative">
-              <svg viewBox="0 0 15 15" className="w-full h-full block pointer-events-none">
-                {Array.from({ length: BOARD_SIZE }).map((_, i) => (
-                  <g key={i}>
-                    <line
-                      x1={0.5}
-                      y1={i + 0.5}
-                      x2={14.5}
-                      y2={i + 0.5}
-                      stroke="#451a03"
-                      strokeWidth={i === 0 || i === 14 ? 0.06 : 0.035}
-                      strokeOpacity={0.75}
-                    />
-                    <line
-                      x1={i + 0.5}
-                      y1={0.5}
-                      x2={i + 0.5}
-                      y2={14.5}
-                      stroke="#451a03"
-                      strokeWidth={i === 0 || i === 14 ? 0.06 : 0.035}
-                      strokeOpacity={0.75}
-                    />
-                  </g>
-                ))}
-                {STAR_POINTS.map(([r, c]) => (
-                  <circle
-                    key={`${r}-${c}`}
-                    cx={c + 0.5}
-                    cy={r + 0.5}
-                    r={0.13}
-                    fill="#451a03"
-                    fillOpacity={0.85}
-                  />
-                ))}
-                {winLine && winLine.length >= 5 && (
-                  <line
-                    x1={winLine[0][1] + 0.5}
-                    y1={winLine[0][0] + 0.5}
-                    x2={winLine[winLine.length - 1][1] + 0.5}
-                    y2={winLine[winLine.length - 1][0] + 0.5}
-                    stroke="#f59e0b"
-                    strokeWidth={0.14}
-                    strokeLinecap="round"
-                    strokeOpacity={0.85}
-                  />
-                )}
-              </svg>
-
-              {/* Interactive Cell Grid Overlay */}
+          {/* Slim Advantage Bar */}
+          <div className="flex items-center gap-2 text-[10px] text-stone-500">
+            <span className="shrink-0">我方 {advantage}%</span>
+            <div className="flex-1 h-1.5 rounded-full bg-stone-200 overflow-hidden flex">
               <div
-                className="absolute inset-0 grid"
-                style={{
-                  gridTemplateColumns: `repeat(${BOARD_SIZE}, minmax(0, 1fr))`,
-                  gridTemplateRows: `repeat(${BOARD_SIZE}, minmax(0, 1fr))`,
-                }}
-              >
-                {board.map((row, r) =>
-                  row.map((cell, c) => {
-                    const isLast = lastMove && lastMove.row === r && lastMove.col === c;
-                    const isWinCell = winSet.has(`${r},${c}`);
-                    const isHint = hintCell?.[0] === r && hintCell?.[1] === c && cell === 0;
-                    const moveNum = moveIndexMap.get(`${r},${c}`);
-                    const isHover =
-                      !winner &&
-                      !aiThinking &&
-                      turn === humanStone &&
-                      cell === 0 &&
-                      hoverCell?.[0] === r &&
-                      hoverCell?.[1] === c;
-
-                    return (
-                      <button
-                        key={`${r}-${c}`}
-                        type="button"
-                        onClick={() => handleCellClick(r, c)}
-                        onMouseEnter={() => setHoverCell([r, c])}
-                        onMouseLeave={() => setHoverCell(null)}
-                        className="relative flex items-center justify-center focus:outline-none cursor-pointer"
-                        aria-label={`落子 ${coordToLabel(r, c)}`}
-                      >
-                        {cell !== 0 && (
-                          <span
-                            className={`w-[84%] h-[84%] rounded-full relative flex items-center justify-center transition-transform duration-150 ${
-                              cell === 1
-                                ? 'bg-gradient-to-br from-stone-700 via-stone-900 to-black shadow-[2px_3px_5px_rgba(0,0,0,0.65)]'
-                                : 'bg-gradient-to-br from-white via-stone-100 to-stone-300 shadow-[2px_3px_5px_rgba(0,0,0,0.4)]'
-                            } ${isWinCell ? 'ring-2 ring-amber-400 scale-105' : ''}`}
-                          >
-                            <span
-                              className={`absolute top-[16%] left-[20%] w-[28%] h-[22%] rounded-full blur-[1px] pointer-events-none ${
-                                cell === 1 ? 'bg-white/25' : 'bg-white/85'
-                              }`}
-                            />
-                            {showNumbers && moveNum ? (
-                              <span
-                                className={`relative text-[9px] sm:text-[11px] font-mono font-bold leading-none ${
-                                  isLast
-                                    ? 'text-amber-400'
-                                    : cell === 1
-                                    ? 'text-stone-200'
-                                    : 'text-stone-800'
-                                }`}
-                              >
-                                {moveNum}
-                              </span>
-                            ) : (
-                              isLast && (
-                                <span
-                                  className={`w-2 h-2 rounded-full ${
-                                    cell === 1 ? 'bg-amber-400' : 'bg-rose-500'
-                                  }`}
-                                />
-                              )
-                            )}
-                          </span>
-                        )}
-
-                        {isHint && (
-                          <span className="w-[74%] h-[74%] rounded-full border-2 border-emerald-400 bg-emerald-400/25 animate-pulse pointer-events-none" />
-                        )}
-
-                        {isHover && !isHint && (
-                          <span
-                            className={`w-[78%] h-[78%] rounded-full opacity-45 pointer-events-none ${
-                              humanStone === 1 ? 'bg-stone-950' : 'bg-white'
-                            }`}
-                          />
-                        )}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
+                className="bg-emerald-500 transition-all duration-300"
+                style={{ width: `${advantage}%` }}
+              />
+              <div
+                className="bg-rose-400 transition-all duration-300"
+                style={{ width: `${100 - advantage}%` }}
+              />
             </div>
-
-            <div
-              className="hidden sm:grid text-[10px] font-mono text-amber-950/75 font-semibold px-6 absolute bottom-1 inset-x-0 text-center pointer-events-none"
-              style={{ gridTemplateColumns: 'repeat(15, minmax(0, 1fr))' }}
-            >
-              {COL_LABELS.map((l) => (
-                <span key={l}>{l}</span>
-              ))}
-            </div>
+            <span className="shrink-0">第 {moves.length} 手 · AI {100 - advantage}%</span>
           </div>
         </div>
 
-        {/* Right: Controls & Commentary */}
-        <div className="lg:col-span-4 space-y-4">
-          <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-stone-100">对局设置</h3>
-              <button
-                onClick={onOpenLLMConfig}
-                className="inline-flex items-center gap-1 text-xs text-amber-400 hover:text-amber-300"
-              >
-                <Settings2 className="w-3.5 h-3.5" />
-                配置大模型
-              </button>
-            </div>
+        {/* Centered 15x15 Wooden Board */}
+        <div
+          style={boardSizeStyle}
+          className="wood-board rounded-2xl p-3 sm:p-5 relative select-none border-4 border-amber-900/35 shrink-0"
+        >
+          <div className="w-full h-full relative">
+            <svg viewBox="0 0 15 15" className="w-full h-full block pointer-events-none">
+              {Array.from({ length: BOARD_SIZE }).map((_, i) => (
+                <g key={i}>
+                  <line
+                    x1={0.5}
+                    y1={i + 0.5}
+                    x2={14.5}
+                    y2={i + 0.5}
+                    stroke="#451a03"
+                    strokeWidth={i === 0 || i === 14 ? 0.06 : 0.035}
+                    strokeOpacity={0.75}
+                  />
+                  <line
+                    x1={i + 0.5}
+                    y1={0.5}
+                    x2={i + 0.5}
+                    y2={14.5}
+                    stroke="#451a03"
+                    strokeWidth={i === 0 || i === 14 ? 0.06 : 0.035}
+                    strokeOpacity={0.75}
+                  />
+                </g>
+              ))}
+              {STAR_POINTS.map(([r, c]) => (
+                <circle
+                  key={`${r}-${c}`}
+                  cx={c + 0.5}
+                  cy={r + 0.5}
+                  r={0.13}
+                  fill="#451a03"
+                  fillOpacity={0.85}
+                />
+              ))}
+              {winLine && winLine.length >= 5 && (
+                <line
+                  x1={winLine[0][1] + 0.5}
+                  y1={winLine[0][0] + 0.5}
+                  x2={winLine[winLine.length - 1][1] + 0.5}
+                  y2={winLine[winLine.length - 1][0] + 0.5}
+                  stroke="#ef4444"
+                  strokeWidth={0.14}
+                  strokeLinecap="round"
+                  strokeOpacity={0.85}
+                />
+              )}
+            </svg>
 
+            <div
+              className="absolute inset-0 grid"
+              style={{
+                gridTemplateColumns: `repeat(${BOARD_SIZE}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${BOARD_SIZE}, minmax(0, 1fr))`,
+              }}
+            >
+              {board.map((row, r) =>
+                row.map((cell, c) => {
+                  const isLast = lastMove && lastMove.row === r && lastMove.col === c;
+                  const isWinCell = winSet.has(`${r},${c}`);
+                  const isHint = hintCell?.[0] === r && hintCell?.[1] === c && cell === 0;
+                  const moveNum = moveIndexMap.get(`${r},${c}`);
+                  const isHover =
+                    !winner &&
+                    !aiThinking &&
+                    turn === humanStone &&
+                    cell === 0 &&
+                    hoverCell?.[0] === r &&
+                    hoverCell?.[1] === c;
+
+                  return (
+                    <button
+                      key={`${r}-${c}`}
+                      type="button"
+                      onClick={() => handleCellClick(r, c)}
+                      onMouseEnter={() => setHoverCell([r, c])}
+                      onMouseLeave={() => setHoverCell(null)}
+                      className="relative flex items-center justify-center focus:outline-none cursor-pointer"
+                      aria-label={`落子 ${coordToLabel(r, c)}`}
+                    >
+                      {cell !== 0 && (
+                        <span
+                          className={`w-[84%] h-[84%] rounded-full relative flex items-center justify-center transition-transform duration-150 ${
+                            cell === 1
+                              ? 'bg-gradient-to-br from-stone-700 via-stone-900 to-black shadow-[1px_2px_4px_rgba(0,0,0,0.55)]'
+                              : 'bg-gradient-to-br from-white via-stone-50 to-stone-200 shadow-[1px_2px_4px_rgba(0,0,0,0.3)] border border-stone-300/60'
+                          } ${isWinCell ? 'ring-2 ring-red-500 scale-105' : ''}`}
+                        >
+                          <span
+                            className={`absolute top-[16%] left-[20%] w-[28%] h-[22%] rounded-full blur-[1px] pointer-events-none ${
+                              cell === 1 ? 'bg-white/25' : 'bg-white/90'
+                            }`}
+                          />
+                          {showNumbers && moveNum ? (
+                            <span
+                              className={`relative text-[8px] sm:text-[10px] font-mono font-bold leading-none ${
+                                isLast
+                                  ? 'text-amber-500'
+                                  : cell === 1
+                                  ? 'text-stone-200'
+                                  : 'text-stone-800'
+                              }`}
+                            >
+                              {moveNum}
+                            </span>
+                          ) : (
+                            isLast && (
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  cell === 1 ? 'bg-amber-400' : 'bg-rose-500'
+                                }`}
+                              />
+                            )
+                          )}
+                        </span>
+                      )}
+
+                      {isHint && (
+                        <span className="w-[74%] h-[74%] rounded-full border-2 border-emerald-500 bg-emerald-400/30 animate-pulse pointer-events-none" />
+                      )}
+
+                      {isHover && !isHint && (
+                        <span
+                          className={`w-[78%] h-[78%] rounded-full opacity-45 pointer-events-none ${
+                            humanStone === 1 ? 'bg-stone-900' : 'bg-white'
+                          }`}
+                        />
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          <div
+            className="hidden sm:grid text-[9px] font-mono text-amber-950/70 font-semibold px-5 absolute bottom-0.5 inset-x-0 text-center pointer-events-none"
+            style={{ gridTemplateColumns: 'repeat(15, minmax(0, 1fr))' }}
+          >
+            {COL_LABELS.map((l) => (
+              <span key={l}>{l}</span>
+            ))}
+          </div>
+        </div>
+
+        {/* Compact Bottom Commentary Bar */}
+        <div className="w-full rounded-xl bg-white border border-stone-200 px-3 py-1.5 shadow-sm flex items-center gap-2 text-xs text-stone-600">
+          {winner ? (
+            <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+          ) : effectiveUseLLM ? (
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          ) : (
+            <Cpu className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          )}
+          <span className="truncate flex-1">{warningMsg || lastAiNote}</span>
+          {warningMsg && <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
+        </div>
+      </div>
+
+      {/* Collapsible Slide-Over Configuration Drawer */}
+      {showConfig && (
+        <div className="fixed inset-y-0 right-0 top-[52px] z-40 w-80 max-w-[90vw] bg-white border-l border-stone-200 shadow-2xl flex flex-col">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 bg-stone-50">
+            <span className="text-sm font-semibold text-stone-900">五子棋配置与记录</span>
+            <button
+              type="button"
+              onClick={() => setShowConfig(false)}
+              className="p-1 rounded-lg text-stone-400 hover:text-stone-800 hover:bg-stone-200/70"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {/* AI Engine */}
             <div>
-              <label className="block text-xs text-stone-400 mb-1.5">AI 对手引擎</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-medium text-stone-600">AI 对手引擎</label>
+                <button
+                  type="button"
+                  onClick={onOpenLLMConfig}
+                  className="inline-flex items-center gap-1 text-xs text-amber-600 hover:text-amber-700 font-medium"
+                >
+                  <Settings2 className="w-3 h-3" />
+                  大模型设置
+                </button>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setAiEngineMode('program')}
-                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
                     !effectiveUseLLM
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-200'
-                      : 'border-stone-700 bg-stone-800/60 text-stone-400 hover:text-stone-200'
+                      ? 'border-amber-500 bg-amber-50 text-amber-800'
+                      : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                   }`}
                 >
                   <Cpu className="w-3.5 h-3.5" />
-                  内置程序 AI
+                  程序 AI
                 </button>
                 <button
                   type="button"
@@ -488,21 +563,22 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
                     if (!llmAvailable) onOpenLLMConfig();
                     else setAiEngineMode('llm');
                   }}
-                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
                     effectiveUseLLM
-                      ? 'border-emerald-500 bg-emerald-500/15 text-emerald-200'
-                      : 'border-stone-700 bg-stone-800/60 text-stone-400 hover:text-stone-200'
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                      : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  {llmAvailable ? '大模型 AI' : '配置大模型'}
+                  {llmAvailable ? '大模型 AI' : '去配置'}
                 </button>
               </div>
             </div>
 
+            {/* Difficulty */}
             <div>
-              <label className="block text-xs text-stone-400 mb-1.5">
-                程序算法难度 {effectiveUseLLM && <span className="text-stone-500">(兼作回退)</span>}
+              <label className="block text-xs font-medium text-stone-600 mb-1.5">
+                程序算法难度 {effectiveUseLLM && <span className="text-stone-400">(兼作回退)</span>}
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {(
@@ -518,8 +594,8 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
                     onClick={() => setDifficulty(val)}
                     className={`py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                       difficulty === val
-                        ? 'border-amber-500/80 bg-amber-500/15 text-amber-200'
-                        : 'border-stone-700/80 bg-stone-800/50 text-stone-400 hover:text-stone-200'
+                        ? 'border-amber-500 bg-amber-50 text-amber-800'
+                        : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                     }`}
                   >
                     {label}
@@ -528,16 +604,17 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
               </div>
             </div>
 
+            {/* Side */}
             <div>
-              <label className="block text-xs text-stone-400 mb-1.5">执棋先手</label>
+              <label className="block text-xs font-medium text-stone-600 mb-1.5">执棋先手</label>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => resetGame(1)}
                   className={`py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                     humanStone === 1
-                      ? 'border-amber-500/80 bg-amber-500/15 text-amber-200'
-                      : 'border-stone-700/80 bg-stone-800/50 text-stone-400 hover:text-stone-200'
+                      ? 'border-amber-500 bg-amber-50 text-amber-800'
+                      : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                   }`}
                 >
                   我执黑先手
@@ -547,8 +624,8 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
                   onClick={() => resetGame(2)}
                   className={`py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                     humanStone === 2
-                      ? 'border-amber-500/80 bg-amber-500/15 text-amber-200'
-                      : 'border-stone-700/80 bg-stone-800/50 text-stone-400 hover:text-stone-200'
+                      ? 'border-amber-500 bg-amber-50 text-amber-800'
+                      : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                   }`}
                 >
                   我执白后手
@@ -556,101 +633,51 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
               </div>
             </div>
 
-            {/* Auxiliary tools */}
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleHint}
-                disabled={!!winner || aiThinking || turn !== humanStone}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-emerald-700/60 bg-emerald-950/35 text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-40 transition-colors"
-              >
-                <Lightbulb className="w-3.5 h-3.5" />
-                落子提示
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowNumbers((v) => !v)}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
-                  showNumbers
-                    ? 'border-amber-500/70 bg-amber-500/15 text-amber-200'
-                    : 'border-stone-700 bg-stone-800 text-stone-300 hover:bg-stone-700'
-                }`}
-              >
-                <Hash className="w-3.5 h-3.5" />
-                {showNumbers ? '隐藏手数' : '显示手数'}
-              </button>
-            </div>
+            {/* Show Move Numbers */}
+            <button
+              type="button"
+              onClick={() => setShowNumbers((v) => !v)}
+              className={`w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                showNumbers
+                  ? 'border-amber-500 bg-amber-50 text-amber-800'
+                  : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+              }`}
+            >
+              <Hash className="w-3.5 h-3.5" />
+              {showNumbers ? '当前已显示棋子手数（点击隐藏）' : '在棋子上显示落子手数'}
+            </button>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={handleUndo}
-                disabled={aiThinking || moves.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700 disabled:opacity-40 transition-colors"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-                悔棋
-              </button>
-              <button
-                type="button"
-                onClick={() => resetGame(humanStone)}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-stone-950 hover:bg-amber-400 transition-colors"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                重新开始
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-5 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-stone-300">
-              {winner ? (
-                <Trophy className="w-4 h-4 text-amber-400" />
-              ) : effectiveUseLLM ? (
-                <Sparkles className="w-4 h-4 text-emerald-400" />
+            {/* Move History */}
+            <div className="pt-2 border-t border-stone-200">
+              <div className="text-xs font-semibold text-stone-700 mb-2">
+                落子记录 ({moves.length})
+              </div>
+              {moves.length === 0 ? (
+                <p className="text-xs text-stone-400">暂无落子记录</p>
               ) : (
-                <Cpu className="w-4 h-4 text-amber-400" />
-              )}
-              AI 思路解说
-            </div>
-            <p className="text-sm text-stone-300 leading-relaxed">{lastAiNote}</p>
-            {warningMsg && (
-              <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-950/50 border border-amber-700/50 text-xs text-amber-200">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-                <span>{warningMsg}</span>
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-5">
-            <div className="text-xs font-semibold text-stone-300 mb-3">
-              落子记录 ({moves.length})
-            </div>
-            {moves.length === 0 ? (
-              <p className="text-xs text-stone-500">暂无落子记录</p>
-            ) : (
-              <div className="max-h-48 overflow-y-auto grid grid-cols-2 gap-1.5 pr-1">
-                {moves.map((m, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-stone-800/60 text-xs"
-                  >
-                    <span className="text-stone-400">#{idx + 1}</span>
-                    <span className="font-mono font-medium text-stone-200">
-                      {m.stone === 1 ? '黑' : '白'} {coordToLabel(m.row, m.col)}
-                    </span>
-                    {m.byLLM && (
-                      <span className="text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300">
-                        LLM
+                <div className="grid grid-cols-2 gap-1.5">
+                  {moves.map((m, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-stone-50 border border-stone-200/70 text-xs"
+                    >
+                      <span className="text-stone-400">#{idx + 1}</span>
+                      <span className="font-mono font-medium text-stone-800">
+                        {m.stone === 1 ? '黑' : '白'} {coordToLabel(m.row, m.col)}
                       </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+                      {m.byLLM && (
+                        <span className="text-[10px] px-1 rounded bg-emerald-100 text-emerald-700">
+                          LLM
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

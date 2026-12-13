@@ -11,6 +11,8 @@ import {
   Flame,
   Lightbulb,
   BookOpen,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import {
   COLS,
@@ -44,7 +46,6 @@ interface XiangqiGameProps {
   onStatsUpdated?: () => void;
 }
 
-// Traditional cannon & soldier crosshair positions
 const CROSSHAIR_POINTS: [number, number][] = [
   [2, 1],
   [2, 7],
@@ -79,12 +80,10 @@ function renderCrosshair(r: number, c: number) {
   const len = 0.16;
   const segs: string[] = [];
 
-  // Left half (if not col 0)
   if (c > 0) {
     segs.push(`M ${cx - g - len} ${cy - g} L ${cx - g} ${cy - g} L ${cx - g} ${cy - g - len}`);
     segs.push(`M ${cx - g - len} ${cy + g} L ${cx - g} ${cy + g} L ${cx - g} ${cy + g + len}`);
   }
-  // Right half (if not col 8)
   if (c < 8) {
     segs.push(`M ${cx + g + len} ${cy - g} L ${cx + g} ${cy - g} L ${cx + g} ${cy - g - len}`);
     segs.push(`M ${cx + g + len} ${cy + g} L ${cx + g} ${cy + g} L ${cx + g} ${cy + g + len}`);
@@ -130,6 +129,7 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
     toRow: number;
     toCol: number;
   } | null>(null);
+  const [showConfig, setShowConfig] = useState(false);
 
   const gameIdRef = useRef(0);
   const recordedWinRef = useRef(false);
@@ -231,7 +231,6 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
     setLegalTargets([]);
   }, []);
 
-  // AI Turn trigger
   useEffect(() => {
     if (winner || turn !== aiSide) return;
 
@@ -357,13 +356,12 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
       toRow: rec.move.toRow,
       toCol: rec.move.toCol,
     });
-    setLastAiNote(`💡 招法提示：建议走「${rec.move.notation}」。`);
+    setLastAiNote(`招法提示：建议走「${rec.move.notation}」。`);
   };
 
   const lastMove = history.length > 0 ? history[history.length - 1] : null;
   const legalSet = new Set(legalTargets.map((t) => `${t.toRow},${t.toCol}`));
 
-  // Captured pieces & material calculation
   const capturedByRed: Piece[] = [];
   const capturedByBlack: Piece[] = [];
   history.forEach((m) => {
@@ -390,267 +388,339 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
   const displayCols =
     humanSide === 'r' ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1, 0];
 
+  // Exact single-screen board sizing preserving 9:10 aspect ratio
+  const boardHeightExpr = 'min(calc(100vh - 156px), calc((100vw - 24px) * 10 / 9), 660px)';
+  const boardWidthExpr = 'min(calc((100vh - 156px) * 9 / 10), calc(100vw - 24px), 594px)';
+
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Xiangqi Board */}
-        <div className="lg:col-span-8 flex flex-col items-center">
-          {/* Status Header */}
-          <div className="w-full max-w-[560px] mb-3 rounded-xl bg-stone-900/90 border border-stone-800 px-4 py-2.5 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span
-                  className={`w-3.5 h-3.5 rounded-full ${
-                    turn === 'r'
-                      ? 'bg-red-600 ring-2 ring-red-400/60'
-                      : 'bg-stone-900 ring-2 ring-stone-400/70'
-                  }`}
-                />
-                <span className="text-sm font-medium text-stone-100">
-                  {winner
-                    ? `${winner === humanSide ? '绝杀获胜！' : 'AI 绝杀获胜！'} (${
-                        winner === 'r' ? '红方胜' : '黑方胜'
-                      })`
-                    : aiThinking
-                    ? `${effectiveUseLLM ? '大模型' : '程序 AI'} 思考招法中...`
-                    : turn === humanSide
-                    ? `轮到你走棋 (${humanSide === 'r' ? '红方' : '黑方'})`
-                    : '等待 AI 走棋'}
+    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-3 py-2 bg-stone-50">
+      {/* Centered Xiangqi Column */}
+      <div className="flex flex-col items-center gap-2" style={{ width: boardWidthExpr }}>
+        {/* Compact Top HUD */}
+        <div className="w-full rounded-xl bg-white border border-stone-200 px-3 py-2 shadow-sm space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`w-3 h-3 rounded-full shrink-0 ${
+                  turn === 'r'
+                    ? 'bg-red-600 ring-2 ring-red-200'
+                    : 'bg-stone-800 ring-2 ring-stone-300'
+                }`}
+              />
+              <span className="text-xs sm:text-sm font-semibold text-stone-800 truncate">
+                {winner
+                  ? `${winner === humanSide ? '绝杀获胜！' : 'AI 绝杀获胜！'} (${
+                      winner === 'r' ? '红胜' : '黑胜'
+                    })`
+                  : aiThinking
+                  ? `${effectiveUseLLM ? '大模型' : '程序 AI'} 思考中...`
+                  : turn === humanSide
+                  ? `轮到你走棋 (${humanSide === 'r' ? '红方' : '黑方'})`
+                  : '等待 AI 走棋'}
+              </span>
+              {inCheckSide && !winner && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200 animate-pulse shrink-0">
+                  <Flame className="w-3 h-3" />
+                  将军
                 </span>
-                {inCheckSide && !winner && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-rose-600/25 text-rose-300 border border-rose-500/40 animate-pulse">
-                    <Flame className="w-3 h-3" />
-                    将军！
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 text-xs text-stone-400">
-                {aiThinking && <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />}
-                <span>第 {Math.ceil(history.length / 2)} 回合</span>
-              </div>
+              )}
+              {aiThinking && <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600 shrink-0" />}
             </div>
 
-            {/* Captured Pieces & Material Bar */}
-            <div className="flex items-center justify-between text-[11px] text-stone-400 pt-1 border-t border-stone-800/80">
-              <div className="flex items-center gap-1.5 min-w-0 truncate">
-                <span className="text-red-400 font-medium shrink-0">红吃:</span>
-                <span className="truncate font-serif text-stone-300">
-                  {capturedByRed.length > 0
-                    ? capturedByRed.map((p) => PIECE_LABELS[p.side][p.type]).join('')
-                    : '无'}
-                </span>
-              </div>
-              <span
-                className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 mx-2 ${
-                  matDiff > 0
-                    ? 'bg-red-500/15 text-red-300'
-                    : matDiff < 0
-                    ? 'bg-stone-700 text-stone-200'
-                    : 'bg-stone-800 text-stone-400'
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleHint}
+                disabled={!!winner || aiThinking || turn !== humanSide}
+                title="走子提示"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 disabled:opacity-40 transition-colors"
+              >
+                <Lightbulb className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">提示</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={aiThinking || history.length === 0}
+                title="悔棋"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border border-stone-200 bg-white text-stone-700 hover:bg-stone-100 disabled:opacity-40 transition-colors"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">悔棋</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => resetGame(humanSide)}
+                title="重新开始"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border border-stone-200 bg-white text-stone-700 hover:bg-stone-100 transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">重开</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowConfig((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  showConfig
+                    ? 'border-amber-500 bg-amber-500 text-white'
+                    : 'border-stone-300 bg-stone-900 text-white hover:bg-stone-800'
                 }`}
               >
-                {matDiff > 0 ? `红优 +${matDiff}` : matDiff < 0 ? `黑优 +${Math.abs(matDiff)}` : '子力均势'}
-              </span>
-              <div className="flex items-center gap-1.5 min-w-0 truncate">
-                <span className="text-stone-300 font-medium shrink-0">黑吃:</span>
-                <span className="truncate font-serif text-red-300/90">
-                  {capturedByBlack.length > 0
-                    ? capturedByBlack.map((p) => PIECE_LABELS[p.side][p.type]).join('')
-                    : '无'}
-                </span>
-              </div>
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>{showConfig ? '隐藏配置' : '配置'}</span>
+              </button>
             </div>
           </div>
 
-          {/* Traditional Wooden Xiangqi Board */}
-          <div className="w-full max-w-[560px] aspect-[9/10] xiangqi-board-bg rounded-2xl p-3 sm:p-5 relative select-none border-4 border-amber-950/75">
-            <div className="w-full h-full relative">
-              <svg viewBox="0 0 9 10" className="w-full h-full block pointer-events-none">
-                <rect
-                  x="0.4"
-                  y="0.4"
-                  width="8.2"
-                  height="9.2"
-                  fill="none"
+          {/* Slim Captured & Material Strip */}
+          <div className="flex items-center justify-between text-[10px] text-stone-500 pt-0.5 border-t border-stone-100">
+            <span className="truncate">
+              <strong className="text-red-600">红吃:</strong>{' '}
+              <span className="font-serif text-stone-700">
+                {capturedByRed.length > 0
+                  ? capturedByRed.map((p) => PIECE_LABELS[p.side][p.type]).join('')
+                  : '无'}
+              </span>
+            </span>
+            <span
+              className={`px-1.5 py-0.2 rounded font-semibold shrink-0 mx-2 ${
+                matDiff > 0
+                  ? 'bg-red-50 text-red-700'
+                  : matDiff < 0
+                  ? 'bg-stone-200 text-stone-800'
+                  : 'bg-stone-100 text-stone-500'
+              }`}
+            >
+              {matDiff > 0
+                ? `红优 +${matDiff}`
+                : matDiff < 0
+                ? `黑优 +${Math.abs(matDiff)}`
+                : '均势'}
+              {' · '}第{Math.ceil(history.length / 2)}回合
+            </span>
+            <span className="truncate">
+              <strong className="text-stone-700">黑吃:</strong>{' '}
+              <span className="font-serif text-red-700">
+                {capturedByBlack.length > 0
+                  ? capturedByBlack.map((p) => PIECE_LABELS[p.side][p.type]).join('')
+                  : '无'}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        {/* Centered 10x9 Traditional Board */}
+        <div
+          style={{ width: boardWidthExpr, height: boardHeightExpr }}
+          className="xiangqi-board-bg rounded-2xl p-2.5 sm:p-4 relative select-none border-4 border-amber-900/35 shrink-0"
+        >
+          <div className="w-full h-full relative">
+            <svg viewBox="0 0 9 10" className="w-full h-full block pointer-events-none">
+              <rect
+                x="0.4"
+                y="0.4"
+                width="8.2"
+                height="9.2"
+                fill="none"
+                stroke="#5c2d0c"
+                strokeWidth="0.06"
+              />
+              {Array.from({ length: ROWS }).map((_, r) => (
+                <line
+                  key={`h-${r}`}
+                  x1={0.5}
+                  y1={r + 0.5}
+                  x2={8.5}
+                  y2={r + 0.5}
                   stroke="#5c2d0c"
-                  strokeWidth="0.06"
+                  strokeWidth={0.035}
                 />
-                {Array.from({ length: ROWS }).map((_, r) => (
+              ))}
+              {Array.from({ length: COLS }).map((_, c) =>
+                c === 0 || c === 8 ? (
                   <line
-                    key={`h-${r}`}
-                    x1={0.5}
-                    y1={r + 0.5}
-                    x2={8.5}
-                    y2={r + 0.5}
+                    key={`v-${c}`}
+                    x1={c + 0.5}
+                    y1={0.5}
+                    x2={c + 0.5}
+                    y2={9.5}
                     stroke="#5c2d0c"
                     strokeWidth={0.035}
                   />
-                ))}
-                {Array.from({ length: COLS }).map((_, c) =>
-                  c === 0 || c === 8 ? (
+                ) : (
+                  <g key={`v-${c}`}>
                     <line
-                      key={`v-${c}`}
                       x1={c + 0.5}
                       y1={0.5}
+                      x2={c + 0.5}
+                      y2={4.5}
+                      stroke="#5c2d0c"
+                      strokeWidth={0.035}
+                    />
+                    <line
+                      x1={c + 0.5}
+                      y1={5.5}
                       x2={c + 0.5}
                       y2={9.5}
                       stroke="#5c2d0c"
                       strokeWidth={0.035}
                     />
-                  ) : (
-                    <g key={`v-${c}`}>
-                      <line
-                        x1={c + 0.5}
-                        y1={0.5}
-                        x2={c + 0.5}
-                        y2={4.5}
-                        stroke="#5c2d0c"
-                        strokeWidth={0.035}
-                      />
-                      <line
-                        x1={c + 0.5}
-                        y1={5.5}
-                        x2={c + 0.5}
-                        y2={9.5}
-                        stroke="#5c2d0c"
-                        strokeWidth={0.035}
-                      />
-                    </g>
-                  )
-                )}
-                {/* Palace diagonals */}
-                <line x1={3.5} y1={0.5} x2={5.5} y2={2.5} stroke="#5c2d0c" strokeWidth={0.035} />
-                <line x1={5.5} y1={0.5} x2={3.5} y2={2.5} stroke="#5c2d0c" strokeWidth={0.035} />
-                <line x1={3.5} y1={7.5} x2={5.5} y2={9.5} stroke="#5c2d0c" strokeWidth={0.035} />
-                <line x1={5.5} y1={7.5} x2={3.5} y2={9.5} stroke="#5c2d0c" strokeWidth={0.035} />
-
-                {/* Traditional Cannon & Pawn Crosshair Stars */}
-                {CROSSHAIR_POINTS.map(([r, c]) => renderCrosshair(r, c))}
-
-                <text
-                  x="2.3"
-                  y="5.18"
-                  textAnchor="middle"
-                  fill="#5c2d0c"
-                  fillOpacity="0.72"
-                  fontSize="0.52"
-                  fontFamily="serif"
-                  fontWeight="600"
-                >
-                  楚 河
-                </text>
-                <text
-                  x="6.7"
-                  y="5.18"
-                  textAnchor="middle"
-                  fill="#5c2d0c"
-                  fillOpacity="0.72"
-                  fontSize="0.52"
-                  fontFamily="serif"
-                  fontWeight="600"
-                >
-                  汉 界
-                </text>
-              </svg>
-
-              {/* Interactive 10x9 Grid */}
-              <div
-                className="absolute inset-0 grid"
-                style={{
-                  gridTemplateColumns: 'repeat(9, minmax(0, 1fr))',
-                  gridTemplateRows: 'repeat(10, minmax(0, 1fr))',
-                }}
+                  </g>
+                )
+              )}
+              <line x1={3.5} y1={0.5} x2={5.5} y2={2.5} stroke="#5c2d0c" strokeWidth={0.035} />
+              <line x1={5.5} y1={0.5} x2={3.5} y2={2.5} stroke="#5c2d0c" strokeWidth={0.035} />
+              <line x1={3.5} y1={7.5} x2={5.5} y2={9.5} stroke="#5c2d0c" strokeWidth={0.035} />
+              <line x1={5.5} y1={7.5} x2={3.5} y2={9.5} stroke="#5c2d0c" strokeWidth={0.035} />
+              {CROSSHAIR_POINTS.map(([r, c]) => renderCrosshair(r, c))}
+              <text
+                x="2.3"
+                y="5.18"
+                textAnchor="middle"
+                fill="#5c2d0c"
+                fillOpacity="0.72"
+                fontSize="0.52"
+                fontFamily="serif"
+                fontWeight="600"
               >
-                {displayRows.map((r) =>
-                  displayCols.map((c) => {
-                    const piece = board[r][c];
-                    const isSelected = selected?.r === r && selected?.c === c;
-                    const isLegal = legalSet.has(`${r},${c}`);
-                    const isLastFrom = lastMove && lastMove.fromRow === r && lastMove.fromCol === c;
-                    const isLastTo = lastMove && lastMove.toRow === r && lastMove.toCol === c;
-                    const isHintFrom = hintMove && hintMove.fromRow === r && hintMove.fromCol === c;
-                    const isHintTo = hintMove && hintMove.toRow === r && hintMove.toCol === c;
+                楚 河
+              </text>
+              <text
+                x="6.7"
+                y="5.18"
+                textAnchor="middle"
+                fill="#5c2d0c"
+                fillOpacity="0.72"
+                fontSize="0.52"
+                fontFamily="serif"
+                fontWeight="600"
+              >
+                汉 界
+              </text>
+            </svg>
 
-                    return (
-                      <button
-                        key={`${r}-${c}`}
-                        type="button"
-                        onClick={() => handleCellClick(r, c)}
-                        className="relative flex items-center justify-center focus:outline-none cursor-pointer"
-                      >
-                        {isLastFrom && !piece && (
-                          <span className="w-3 h-3 rounded-full border-2 border-amber-700/70 bg-amber-400/40" />
-                        )}
+            <div
+              className="absolute inset-0 grid"
+              style={{
+                gridTemplateColumns: 'repeat(9, minmax(0, 1fr))',
+                gridTemplateRows: 'repeat(10, minmax(0, 1fr))',
+              }}
+            >
+              {displayRows.map((r) =>
+                displayCols.map((c) => {
+                  const piece = board[r][c];
+                  const isSelected = selected?.r === r && selected?.c === c;
+                  const isLegal = legalSet.has(`${r},${c}`);
+                  const isLastFrom = lastMove && lastMove.fromRow === r && lastMove.fromCol === c;
+                  const isLastTo = lastMove && lastMove.toRow === r && lastMove.toCol === c;
+                  const isHintFrom = hintMove && hintMove.fromRow === r && hintMove.fromCol === c;
+                  const isHintTo = hintMove && hintMove.toRow === r && hintMove.toCol === c;
 
-                        {isLegal && !piece && (
-                          <span className="w-3.5 h-3.5 rounded-full bg-emerald-600/80 ring-2 ring-emerald-200/80 shadow" />
-                        )}
+                  return (
+                    <button
+                      key={`${r}-${c}`}
+                      type="button"
+                      onClick={() => handleCellClick(r, c)}
+                      className="relative flex items-center justify-center focus:outline-none cursor-pointer"
+                    >
+                      {isLastFrom && !piece && (
+                        <span className="w-2.5 h-2.5 rounded-full border-2 border-amber-700/70 bg-amber-300/50" />
+                      )}
 
-                        {isHintTo && !piece && (
-                          <span className="w-5 h-5 rounded-full border-2 border-emerald-400 bg-emerald-400/35 animate-pulse" />
-                        )}
+                      {isLegal && !piece && (
+                        <span className="w-3 h-3 rounded-full bg-emerald-600/85 ring-2 ring-white/90 shadow" />
+                      )}
 
-                        {piece && (
-                          <div
-                            className={`w-[88%] h-[88%] rounded-full flex items-center justify-center font-serif font-bold text-lg sm:text-2xl select-none transition-all duration-150 relative ${
-                              piece.side === 'r'
-                                ? 'text-red-700 bg-gradient-to-br from-[#fdf5e6] via-[#f4dfb6] to-[#d9b37c] border-2 border-red-800/80'
-                                : 'text-stone-900 bg-gradient-to-br from-[#f8f5ef] via-[#e7dcc8] to-[#cbb794] border-2 border-stone-800/85'
-                            } ${
-                              isSelected
-                                ? 'scale-110 -translate-y-0.5 ring-4 ring-amber-400 shadow-[0_8px_16px_rgba(0,0,0,0.5)] z-10'
-                                : 'shadow-[1px_3px_5px_rgba(0,0,0,0.45)]'
-                            } ${isLastTo ? 'ring-2 ring-amber-500' : ''} ${
-                              isLegal ? 'ring-4 ring-rose-500/90' : ''
-                            } ${isHintFrom || isHintTo ? 'ring-4 ring-emerald-400 animate-pulse' : ''}`}
-                          >
-                            <span
-                              className={`absolute inset-[3px] rounded-full border pointer-events-none ${
-                                piece.side === 'r' ? 'border-red-700/35' : 'border-stone-800/35'
-                              }`}
-                            />
-                            <span className="relative leading-none">
-                              {PIECE_LABELS[piece.side][piece.type]}
-                            </span>
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
+                      {isHintTo && !piece && (
+                        <span className="w-4 h-4 rounded-full border-2 border-emerald-500 bg-emerald-400/35 animate-pulse" />
+                      )}
+
+                      {piece && (
+                        <div
+                          className={`w-[88%] h-[88%] rounded-full flex items-center justify-center font-serif font-bold text-base sm:text-xl select-none transition-all duration-150 relative ${
+                            piece.side === 'r'
+                              ? 'text-red-700 bg-gradient-to-br from-[#fffaf0] via-[#f7e5c3] to-[#dfc08d] border-2 border-red-800/80'
+                              : 'text-stone-900 bg-gradient-to-br from-[#faf8f4] via-[#ebe2d2] to-[#d2c1a3] border-2 border-stone-800/85'
+                          } ${
+                            isSelected
+                              ? 'scale-110 -translate-y-0.5 ring-4 ring-amber-400 shadow-lg z-10'
+                              : 'shadow-[1px_2px_4px_rgba(0,0,0,0.35)]'
+                          } ${isLastTo ? 'ring-2 ring-amber-500' : ''} ${
+                            isLegal ? 'ring-4 ring-rose-500/90' : ''
+                          } ${isHintFrom || isHintTo ? 'ring-4 ring-emerald-500 animate-pulse' : ''}`}
+                        >
+                          <span
+                            className={`absolute inset-[2px] rounded-full border pointer-events-none ${
+                              piece.side === 'r' ? 'border-red-700/30' : 'border-stone-800/30'
+                            }`}
+                          />
+                          <span className="relative leading-none">
+                            {PIECE_LABELS[piece.side][piece.type]}
+                          </span>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
 
-        {/* Right: Controls & Puzzles */}
-        <div className="lg:col-span-4 space-y-4">
-          <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-stone-100">对局设置</h3>
-              <button
-                onClick={onOpenLLMConfig}
-                className="inline-flex items-center gap-1 text-xs text-amber-400 hover:text-amber-300"
-              >
-                <Settings2 className="w-3.5 h-3.5" />
-                配置大模型
-              </button>
-            </div>
+        {/* Compact Bottom Commentary Bar */}
+        <div className="w-full rounded-xl bg-white border border-stone-200 px-3 py-1.5 shadow-sm flex items-center gap-2 text-xs text-stone-600">
+          {winner ? (
+            <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+          ) : effectiveUseLLM ? (
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          ) : (
+            <Cpu className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          )}
+          <span className="truncate flex-1">{warningMsg || lastAiNote}</span>
+          {warningMsg && <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
+        </div>
+      </div>
 
+      {/* Collapsible Slide-Over Configuration Drawer */}
+      {showConfig && (
+        <div className="fixed inset-y-0 right-0 top-[52px] z-40 w-80 max-w-[90vw] bg-white border-l border-stone-200 shadow-2xl flex flex-col">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 bg-stone-50">
+            <span className="text-sm font-semibold text-stone-900">象棋配置、残局与棋谱</span>
+            <button
+              type="button"
+              onClick={() => setShowConfig(false)}
+              className="p-1 rounded-lg text-stone-400 hover:text-stone-800 hover:bg-stone-200/70"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {/* AI Engine */}
             <div>
-              <label className="block text-xs text-stone-400 mb-1.5">AI 对手引擎</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-medium text-stone-600">AI 对手引擎</label>
+                <button
+                  type="button"
+                  onClick={onOpenLLMConfig}
+                  className="inline-flex items-center gap-1 text-xs text-amber-600 hover:text-amber-700 font-medium"
+                >
+                  <Settings2 className="w-3 h-3" />
+                  大模型设置
+                </button>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setAiEngineMode('program')}
-                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
                     !effectiveUseLLM
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-200'
-                      : 'border-stone-700 bg-stone-800/60 text-stone-400 hover:text-stone-200'
+                      ? 'border-amber-500 bg-amber-50 text-amber-800'
+                      : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                   }`}
                 >
                   <Cpu className="w-3.5 h-3.5" />
-                  内置程序 AI
+                  程序 AI
                 </button>
                 <button
                   type="button"
@@ -658,21 +728,22 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
                     if (!llmAvailable) onOpenLLMConfig();
                     else setAiEngineMode('llm');
                   }}
-                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
                     effectiveUseLLM
-                      ? 'border-emerald-500 bg-emerald-500/15 text-emerald-200'
-                      : 'border-stone-700 bg-stone-800/60 text-stone-400 hover:text-stone-200'
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                      : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  {llmAvailable ? '大模型 AI' : '配置大模型'}
+                  {llmAvailable ? '大模型 AI' : '去配置'}
                 </button>
               </div>
             </div>
 
+            {/* Difficulty */}
             <div>
-              <label className="block text-xs text-stone-400 mb-1.5">
-                程序算法难度 {effectiveUseLLM && <span className="text-stone-500">(兼作回退)</span>}
+              <label className="block text-xs font-medium text-stone-600 mb-1.5">
+                程序算法难度 {effectiveUseLLM && <span className="text-stone-400">(兼作回退)</span>}
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {(
@@ -688,8 +759,8 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
                     onClick={() => setDifficulty(val)}
                     className={`py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                       difficulty === val
-                        ? 'border-amber-500/80 bg-amber-500/15 text-amber-200'
-                        : 'border-stone-700/80 bg-stone-800/50 text-stone-400 hover:text-stone-200'
+                        ? 'border-amber-500 bg-amber-50 text-amber-800'
+                        : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                     }`}
                   >
                     {label}
@@ -698,17 +769,18 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
               </div>
             </div>
 
+            {/* Side */}
             {!activePuzzle && (
               <div>
-                <label className="block text-xs text-stone-400 mb-1.5">执红 / 执黑</label>
+                <label className="block text-xs font-medium text-stone-600 mb-1.5">执红 / 执黑</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => startBoard(createInitialBoard(), 'r', null)}
                     className={`py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                       humanSide === 'r'
-                        ? 'border-red-500/80 bg-red-500/15 text-red-200'
-                        : 'border-stone-700/80 bg-stone-800/50 text-stone-400 hover:text-stone-200'
+                        ? 'border-red-500 bg-red-50 text-red-700'
+                        : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                     }`}
                   >
                     我执红先手
@@ -718,8 +790,8 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
                     onClick={() => startBoard(createInitialBoard(), 'b', null)}
                     className={`py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                       humanSide === 'b'
-                        ? 'border-amber-500/80 bg-amber-500/15 text-amber-200'
-                        : 'border-stone-700/80 bg-stone-800/50 text-stone-400 hover:text-stone-200'
+                        ? 'border-amber-500 bg-amber-50 text-amber-800'
+                        : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                     }`}
                   >
                     我执黑后手
@@ -730,18 +802,21 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
 
             {/* Mode & Endgame Puzzles */}
             <div>
-              <label className="flex items-center gap-1.5 text-xs text-stone-400 mb-1.5">
-                <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+              <label className="flex items-center gap-1.5 text-xs font-medium text-stone-600 mb-1.5">
+                <BookOpen className="w-3.5 h-3.5 text-amber-600" />
                 标准对局 / 经典残局挑战
               </label>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
-                  onClick={() => startBoard(createInitialBoard(), humanSide, null)}
+                  onClick={() => {
+                    startBoard(createInitialBoard(), humanSide, null);
+                    setShowConfig(false);
+                  }}
                   className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left transition-colors ${
                     !activePuzzle
-                      ? 'border-amber-500/80 bg-amber-500/15 text-amber-200'
-                      : 'border-stone-700/80 bg-stone-800/50 text-stone-400 hover:text-stone-200'
+                      ? 'border-amber-500 bg-amber-50 text-amber-800'
+                      : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                   }`}
                 >
                   标准满盘对弈
@@ -750,11 +825,14 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
                   <button
                     key={pz.id}
                     type="button"
-                    onClick={() => startBoard(pz.board, 'r', pz)}
+                    onClick={() => {
+                      startBoard(pz.board, 'r', pz);
+                      setShowConfig(false);
+                    }}
                     className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-colors ${
                       activePuzzle?.id === pz.id
-                        ? 'border-amber-500/80 bg-amber-500/15 text-amber-200'
-                        : 'border-stone-700/80 bg-stone-800/50 text-stone-400 hover:text-stone-200'
+                        ? 'border-amber-500 bg-amber-50 text-amber-800'
+                        : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
                     }`}
                   >
                     {pz.name.replace(/^残局. · /, '')}
@@ -763,89 +841,41 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={handleHint}
-                disabled={!!winner || aiThinking || turn !== humanSide}
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs font-medium border border-emerald-700/60 bg-emerald-950/35 text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-40 transition-colors"
-              >
-                <Lightbulb className="w-3.5 h-3.5" />
-                提示
-              </button>
-              <button
-                type="button"
-                onClick={handleUndo}
-                disabled={aiThinking || history.length === 0}
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs font-medium border border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700 disabled:opacity-40 transition-colors"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-                悔棋
-              </button>
-              <button
-                type="button"
-                onClick={() => resetGame(humanSide)}
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-stone-950 hover:bg-amber-400 transition-colors"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                重开
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-5 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-stone-300">
-              {winner ? (
-                <Trophy className="w-4 h-4 text-amber-400" />
-              ) : effectiveUseLLM ? (
-                <Sparkles className="w-4 h-4 text-emerald-400" />
+            {/* Move Notation History */}
+            <div className="pt-2 border-t border-stone-200">
+              <div className="text-xs font-semibold text-stone-700 mb-2">
+                棋谱记录 ({history.length} 步)
+              </div>
+              {history.length === 0 ? (
+                <p className="text-xs text-stone-400">暂无棋谱记录</p>
               ) : (
-                <Cpu className="w-4 h-4 text-amber-400" />
-              )}
-              AI 棋评解说
-            </div>
-            <p className="text-sm text-stone-300 leading-relaxed">{lastAiNote}</p>
-            {warningMsg && (
-              <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-950/50 border border-amber-700/50 text-xs text-amber-200">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-                <span>{warningMsg}</span>
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-2xl border border-stone-800 bg-stone-900/80 p-5">
-            <div className="text-xs font-semibold text-stone-300 mb-3">
-              棋谱记录 ({history.length} 步)
-            </div>
-            {history.length === 0 ? (
-              <p className="text-xs text-stone-500">暂无棋谱记录</p>
-            ) : (
-              <div className="max-h-48 overflow-y-auto grid grid-cols-2 gap-1.5 pr-1">
-                {history.map((m, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-stone-800/60 text-xs"
-                  >
-                    <span className="text-stone-500">{idx + 1}.</span>
-                    <span
-                      className={`font-serif font-semibold ${
-                        m.piece.side === 'r' ? 'text-red-400' : 'text-stone-200'
-                      }`}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {history.map((m, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-stone-50 border border-stone-200/70 text-xs"
                     >
-                      {m.notation}
-                    </span>
-                    {m.byLLM && (
-                      <span className="text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300">
-                        LLM
+                      <span className="text-stone-400">{idx + 1}.</span>
+                      <span
+                        className={`font-serif font-semibold ${
+                          m.piece.side === 'r' ? 'text-red-700' : 'text-stone-800'
+                        }`}
+                      >
+                        {m.notation}
                       </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+                      {m.byLLM && (
+                        <span className="text-[10px] px-1 rounded bg-emerald-100 text-emerald-700">
+                          LLM
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
