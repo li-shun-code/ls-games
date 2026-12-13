@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
-import { CHARACTER_VOICES, playPresetVoice, speak } from '../../lib/tts';
+import { CHARACTER_VOICES, playPresetVoice, speak, waitForTTSIdle } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
 import { GameAvatar } from '../../components/GameAvatars';
 import {
@@ -100,14 +100,21 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
     let cancelled = false;
     setAiBusy(true);
 
-    const timer = setTimeout(async () => {
+    const runAI = async () => {
       try {
+        await waitForTTSIdle();
+        if (cancelled) return;
+        const pauseMs = (state.phase === 'clue' ? 950 : 1150) + Math.floor(Math.random() * 300);
+        await new Promise((r) => setTimeout(r, pauseMs));
+        if (cancelled) return;
+
         if (state.phase === 'clue') {
           const clue = await generateSpymasterClue(state, state.turn, llmConfig, effectiveLLM);
           if (cancelled) return;
           sound.playDay();
           speak(`${state.turn === 'red' ? '红方' : '蓝方'}暗号，${clue.word}，${clue.count}个`, {
             voice: state.turn === 'red' ? CHARACTER_VOICES.spyRed : CHARACTER_VOICES.spyBlue,
+            interrupt: false,
           });
           setStatusMsg(
             `${state.turn === 'red' ? '红方' : '蓝方'}队长给出暗号：「${clue.word} · ${clue.count}」`
@@ -149,11 +156,11 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
       } finally {
         if (!cancelled) setAiBusy(false);
       }
-    }, state.phase === 'clue' ? 1600 : 2200);
+    };
 
+    runAI();
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
   }, [state, humanRole, llmConfig, effectiveLLM]);
 

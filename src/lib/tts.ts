@@ -126,6 +126,36 @@ let activeAudioFinish: (() => void) | null = null;
 let playQueue: QueueItem[] = [];
 let isPlayingQueue = false;
 let playbackToken = 0;
+let idleWaiters: Array<() => void> = [];
+
+function notifyIdleIfDone(): void {
+  if (!activeAudio && !isPlayingQueue && playQueue.length === 0) {
+    const waiters = idleWaiters.splice(0, idleWaiters.length);
+    waiters.forEach((fn) => fn());
+  }
+}
+
+/** Wait until all currently playing or queued TTS audio (preset or dynamic) finishes */
+export function waitForTTSIdle(maxWaitMs = 18000): Promise<void> {
+  if (!activeAudio && !isPlayingQueue && playQueue.length === 0) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      const idx = idleWaiters.indexOf(finish);
+      if (idx >= 0) idleWaiters.splice(idx, 1);
+      finish();
+    }, maxWaitMs);
+    idleWaiters.push(finish);
+  });
+}
 
 function normalizeBaseUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');
@@ -179,6 +209,7 @@ function playDirectAudio(url: string, volume: number, token: number): Promise<bo
         activeAudioFinish = null;
       }
       resolve(played);
+      notifyIdleIfDone();
     };
 
     activeAudioFinish = () => {
@@ -225,6 +256,7 @@ async function drainQueue(token: number): Promise<void> {
     }
   } finally {
     isPlayingQueue = false;
+    notifyIdleIfDone();
   }
 }
 
@@ -317,6 +349,7 @@ export function playPresetVoiceAsync(
         activeAudioFinish = null;
       }
       resolve(played);
+      notifyIdleIfDone();
     };
 
     try {
@@ -360,6 +393,7 @@ export function stopTTS(): void {
     }
     activeAudio = null;
   }
+  notifyIdleIfDone();
 }
 
 /** Speak text via the user's Edge TTS proxy (fire-and-forget) */
@@ -451,6 +485,7 @@ export async function testTTSConnection(
 
     audio.onended = () => {
       if (activeAudio === audio) activeAudio = null;
+      notifyIdleIfDone();
     };
 
     audio.onerror = () => {
@@ -458,6 +493,7 @@ export async function testTTSConnection(
       done = true;
       clearTimeout(timer);
       if (activeAudio === audio) activeAudio = null;
+      notifyIdleIfDone();
       resolve({
         ok: false,
         latencyMs: Math.round(performance.now() - start),
@@ -469,6 +505,7 @@ export async function testTTSConnection(
       if (done) return;
       done = true;
       clearTimeout(timer);
+      notifyIdleIfDone();
       resolve({
         ok: false,
         latencyMs: Math.round(performance.now() - start),

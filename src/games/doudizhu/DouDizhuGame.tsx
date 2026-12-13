@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
-import { PresetVoiceKey, playPresetVoice, playPresetVoiceAsync } from '../../lib/tts';
+import { PresetVoiceKey, playPresetVoice, playPresetVoiceAsync, waitForTTSIdle } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
 import { AvatarId, GameAvatar } from '../../components/GameAvatars';
 import {
@@ -422,23 +422,29 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
     if (phase === 'bidding') {
       setThinking(true);
-      const bidDelay = 1300 + Math.floor(Math.random() * 400);
-      const timer = setTimeout(() => {
+      const runBid = async () => {
+        await waitForTTSIdle();
+        if (cancelled || gameIdRef.current !== myGameId) return;
+        const bidDelay = 750 + Math.floor(Math.random() * 350);
+        await new Promise((r) => setTimeout(r, bidDelay));
         if (cancelled || gameIdRef.current !== myGameId) return;
         const bid = computeProgramBid(hands[currentTurn], maxBid);
         setThinking(false);
         applyBid(currentTurn, bid);
-      }, bidDelay);
+      };
+      runBid();
       return () => {
         cancelled = true;
-        clearTimeout(timer);
       };
     }
 
     if (phase === 'playing' && landlordSeat !== null) {
       setThinking(true);
-      const playDelay = (!lastPlay ? 1800 : 1550) + Math.floor(Math.random() * 450);
-      const timer = setTimeout(async () => {
+      const runPlay = async () => {
+        await waitForTTSIdle();
+        if (cancelled || gameIdRef.current !== myGameId) return;
+        const playDelay = (!lastPlay ? 1050 : 900) + Math.floor(Math.random() * 350);
+        await new Promise((r) => setTimeout(r, playDelay));
         if (cancelled || gameIdRef.current !== myGameId) return;
         try {
           const res = await computeDouDizhuPlay(
@@ -462,10 +468,10 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
           setWarning(err instanceof Error ? err.message : String(err));
           setThinking(false);
         }
-      }, playDelay);
+      };
+      runPlay();
       return () => {
         cancelled = true;
-        clearTimeout(timer);
       };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

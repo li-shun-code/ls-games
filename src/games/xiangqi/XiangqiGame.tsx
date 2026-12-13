@@ -38,7 +38,7 @@ import {
 import { XIANGQI_PUZZLES, XiangqiPuzzle } from './puzzles';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
-import { playPresetVoice } from '../../lib/tts';
+import { playPresetVoice, waitForTTSIdle } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
 import { GameAvatar } from '../../components/GameAvatars';
 
@@ -247,8 +247,11 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
       setAiThinking(true);
       setWarningMsg(null);
 
+      await waitForTTSIdle();
+      if (cancelled || gameIdRef.current !== currentGameId) return;
+
       if (!effectiveUseLLM) {
-        const thinkMs = 900 + Math.floor(Math.random() * 500);
+        const thinkMs = 850 + Math.floor(Math.random() * 450);
         await new Promise((r) => setTimeout(r, thinkMs));
       }
       if (cancelled || gameIdRef.current !== currentGameId) return;

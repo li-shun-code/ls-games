@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
-import { CHARACTER_VOICES, playPresetVoice, speak } from '../../lib/tts';
+import { CHARACTER_VOICES, playPresetVoice, speak, waitForTTSIdle } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
 import { GameAvatar } from '../../components/GameAvatars';
 import {
@@ -93,26 +93,30 @@ export const RummikubGame: React.FC<RummikubGameProps> = ({
     let cancelled = false;
     setAiBusy(true);
 
-    const aiDelay = 1450 + Math.floor(Math.random() * 450);
-    const timer = setTimeout(async () => {
+    const runAI = async () => {
       try {
+        await waitForTTSIdle();
+        if (cancelled) return;
+        const aiDelay = 950 + Math.floor(Math.random() * 350);
+        await new Promise((r) => setTimeout(r, aiDelay));
+        if (cancelled) return;
         const res = await runRummikubAITurn(state, llmConfig, effectiveLLM);
         if (cancelled) return;
         sound.playPieceMove();
         setAiComment(res.comment);
         if (effectiveLLM && res.comment && !res.nextState.winner) {
-          speak(res.comment, { voice: CHARACTER_VOICES.rummikubAI });
+          speak(res.comment, { voice: CHARACTER_VOICES.rummikubAI, interrupt: false });
         }
         setState(res.nextState);
         setPlayedThisTurn(false);
       } finally {
         if (!cancelled) setAiBusy(false);
       }
-    }, aiDelay);
+    };
 
+    runAI();
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
   }, [state, llmConfig, effectiveLLM]);
 

@@ -38,6 +38,42 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Verify build artifacts
+        run: |
+          set -euo pipefail
+          ls -la dist dist/assets
+          cat dist/index.html
+
+          EMPTY_FILES=$(find dist -type f -empty)
+          if [ -n "$EMPTY_FILES" ]; then
+            echo "::error::Found 0-byte files in dist:"
+            echo "$EMPTY_FILES"
+            exit 1
+          fi
+
+          HTML_BYTES=$(wc -c < dist/index.html)
+          echo "dist/index.html size: ${HTML_BYTES} bytes"
+          if [ "$HTML_BYTES" -lt 100 ] || ! grep -q 'id="root"' dist/index.html; then
+            echo "::error::dist/index.html is invalid or too small"
+            exit 1
+          fi
+
+          JS_REL=$(grep -oE 'src="\./assets/[^"]+\.js"' dist/index.html | head -n1 | sed -E 's/^src="\.\///; s/"$//')
+          CSS_REL=$(grep -oE 'href="\./assets/[^"]+\.css"' dist/index.html | head -n1 | sed -E 's/^href="\.\///; s/"$//')
+
+          if [ -z "$JS_REL" ] || [ ! -s "dist/$JS_REL" ]; then
+            echo "::error::Missing or empty main JS bundle: dist/$JS_REL"
+            exit 1
+          fi
+          if [ -z "$CSS_REL" ] || [ ! -s "dist/$CSS_REL" ]; then
+            echo "::error::Missing or empty main CSS bundle: dist/$CSS_REL"
+            exit 1
+          fi
+
+          echo "Verified dist/$JS_REL ($(wc -c < "dist/$JS_REL") bytes)"
+          echo "Verified dist/$CSS_REL ($(wc -c < "dist/$CSS_REL") bytes)"
+          touch dist/.nojekyll
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
@@ -56,3 +92,44 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Verify live GitHub Pages deployment
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          BASE_URL="${PAGE_URL%/}"
+          echo "Verifying live deployment at: ${BASE_URL}/"
+
+          for attempt in 1 2 3 4 5 6; do
+            echo "Attempt ${attempt}/6..."
+            HTML_FILE=$(mktemp)
+            HTTP_CODE=$(curl -sS -L -w "%{http_code}" -o "$HTML_FILE" "${BASE_URL}/?cb=$(date +%s)")
+            HTML_BYTES=$(wc -c < "$HTML_FILE")
+            echo "Index HTTP ${HTTP_CODE}, ${HTML_BYTES} bytes"
+
+            if [ "$HTTP_CODE" = "200" ] && [ "$HTML_BYTES" -gt 100 ] && grep -q 'id="root"' "$HTML_FILE"; then
+              JS_REL=$(grep -oE 'src="\./assets/[^"]+\.js"' "$HTML_FILE" | head -n1 | sed -E 's/^src="\.\///; s/"$//')
+              CSS_REL=$(grep -oE 'href="\./assets/[^"]+\.css"' "$HTML_FILE" | head -n1 | sed -E 's/^href="\.\///; s/"$//')
+
+              JS_CODE=$(curl -sS -L -w "%{http_code}" -o /tmp/live.js "${BASE_URL}/${JS_REL}")
+              JS_BYTES=$(wc -c < /tmp/live.js)
+              CSS_CODE=$(curl -sS -L -w "%{http_code}" -o /tmp/live.css "${BASE_URL}/${CSS_REL}")
+              CSS_BYTES=$(wc -c < /tmp/live.css)
+
+              echo "Live JS (${JS_REL}): HTTP ${JS_CODE}, ${JS_BYTES} bytes"
+              echo "Live CSS (${CSS_REL}): HTTP ${CSS_CODE}, ${CSS_BYTES} bytes"
+
+              if [ "$JS_CODE" = "200" ] && [ "$JS_BYTES" -gt 10000 ] && [ "$CSS_CODE" = "200" ] && [ "$CSS_BYTES" -gt 1000 ]; then
+                echo "Live GitHub Pages verification passed!"
+                rm -f "$HTML_FILE" /tmp/live.js /tmp/live.css
+                exit 0
+              fi
+            fi
+
+            rm -f "$HTML_FILE" /tmp/live.js /tmp/live.css
+            sleep 5
+          done
+
+          echo "::error::Live GitHub Pages verification failed (empty or unreachable index.html / assets)"
+          exit 1

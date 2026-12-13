@@ -46,7 +46,7 @@ import {
 } from './ai';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
-import { CHARACTER_VOICES, playPresetVoice, speakAsync, stopTTS } from '../../lib/tts';
+import { CHARACTER_VOICES, playPresetVoice, speak, speakAsync, stopTTS, waitForTTSIdle } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
 import { AvatarId, GameAvatar } from '../../components/GameAvatars';
 
@@ -333,6 +333,12 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
               .join('、')} 倒牌出局。`;
 
       playPresetVoice(deadSeats.length === 0 ? 'ww_peace' : 'ww_day');
+      if (deadSeats.length > 0) {
+        speak(`昨晚 ${deadSeats.map((s) => `${s}号`).join('、')} 倒牌出局。`, {
+          voice: CHARACTER_VOICES.narrator,
+          interrupt: false,
+        });
+      }
 
       appendLog({
         day: currentDay,
@@ -382,7 +388,9 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       if (humanPlayer?.alive && humanPlayer.role === 'werewolf') return;
 
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 1700));
+      await waitForTTSIdle();
+      if (cancelled || runIdRef.current !== currentRun) return;
+      await new Promise((r) => setTimeout(r, 950));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const leadWolf = aliveWolves[0];
@@ -408,7 +416,9 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       if (seer.isHuman) return;
 
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 1200));
+      await waitForTTSIdle();
+      if (cancelled || runIdRef.current !== currentRun) return;
+      await new Promise((r) => setTimeout(r, 850));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const targetSeat = programSeerTarget(seer, buildAIContext());
@@ -427,13 +437,17 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     const handleNightWitch = async () => {
       const witch = players.find((p) => p.alive && p.role === 'witch');
       if (!witch || (!witchAntidote && !witchPoison)) {
+        await waitForTTSIdle();
+        if (cancelled || runIdRef.current !== currentRun) return;
         resolveNightAndStartDay(nightState, players, day);
         return;
       }
       if (witch.isHuman) return;
 
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 1300));
+      await waitForTTSIdle();
+      if (cancelled || runIdRef.current !== currentRun) return;
+      await new Promise((r) => setTimeout(r, 850));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const action = programWitchAction(witch, nightState.wolfTarget, buildAIContext());
@@ -480,7 +494,9 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
 
     const runAIHunter = async () => {
       setBusy(true);
-      await new Promise((r) => setTimeout(r, 1600));
+      await waitForTTSIdle();
+      if (cancelled || runIdRef.current !== currentRun) return;
+      await new Promise((r) => setTimeout(r, 1000));
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const target = programHunterShoot(hunter, buildAIContext());
@@ -624,7 +640,9 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     const runAISpeech = async () => {
       setBusy(true);
       const isFirstSpeaker = speakQueue[0] === speaker.seat;
-      await waitCancellable(isFirstSpeaker ? 1800 : 750);
+      await waitForTTSIdle();
+      if (cancelled || runIdRef.current !== currentRun) return;
+      await waitCancellable(isFirstSpeaker ? 800 : 650);
       if (cancelled || runIdRef.current !== currentRun) return;
 
       const res = await generateDaySpeech(speaker, buildAIContext(), effectiveUseLLM, llmConfig);
@@ -651,16 +669,16 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
 
       const played = await speakAsync(res.speech, {
         voice: CHARACTER_VOICES.seat(speaker.seat),
-        interrupt: true,
+        interrupt: false,
       });
       if (cancelled || runIdRef.current !== currentRun) return;
 
       if (!manualSkipRef.current) {
         if (!played) {
-          const readMs = Math.min(4200, Math.max(2200, res.speech.length * 95));
+          const readMs = Math.min(8500, Math.max(3000, res.speech.length * 140));
           await waitCancellable(readMs);
         } else {
-          await waitCancellable(700);
+          await waitCancellable(750);
         }
       }
       if (cancelled || runIdRef.current !== currentRun) return;
@@ -746,6 +764,9 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         content: `票型：${detailLines.join('，')}。`,
       });
 
+      await waitForTTSIdle();
+      if (runIdRef.current !== currentRun) return;
+
       if (leaders.length !== 1 || maxVotes === 0) {
         appendLog({
           day,
@@ -753,7 +774,12 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
           speakerName: '法官',
           content: '平票或无人得票，今日无人被放逐。',
         });
-        await new Promise((r) => setTimeout(r, 2400));
+        const played = await speakAsync('平票，今日无人被放逐。', {
+          voice: CHARACTER_VOICES.narrator,
+          interrupt: false,
+        });
+        if (runIdRef.current !== currentRun) return;
+        await new Promise((r) => setTimeout(r, played ? 800 : 2600));
         if (runIdRef.current !== currentRun) return;
         setBusy(false);
         startNextNight(day + 1);
@@ -791,6 +817,12 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         return;
       }
 
+      const exilePlayed = await speakAsync(`${exiledSeat}号以${maxVotes}票被放逐出局。`, {
+        voice: CHARACTER_VOICES.narrator,
+        interrupt: false,
+      });
+      if (runIdRef.current !== currentRun) return;
+
       if (exiledPlayer?.role === 'hunter') {
         setBusy(false);
         setHunterContext({ seat: exiledSeat, nextPhase: 'night_wolf' });
@@ -798,7 +830,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         return;
       }
 
-      await new Promise((r) => setTimeout(r, 2400));
+      await new Promise((r) => setTimeout(r, exilePlayed ? 800 : 2600));
       if (runIdRef.current !== currentRun) return;
       setBusy(false);
       startNextNight(day + 1);

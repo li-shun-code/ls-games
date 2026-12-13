@@ -33,7 +33,7 @@ import {
 } from './ai';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
-import { playPresetVoice } from '../../lib/tts';
+import { playPresetVoice, waitForTTSIdle } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
 import { GameAvatar } from '../../components/GameAvatars';
 
@@ -165,6 +165,9 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
     const runAI = async () => {
       setAiThinking(true);
       setWarningMsg(null);
+
+      await waitForTTSIdle();
+      if (cancelled || gameIdRef.current !== currentGameId) return;
 
       if (!effectiveUseLLM) {
         const thinkMs = 800 + Math.floor(Math.random() * 450);

@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
-import { CHARACTER_VOICES, playPresetVoice, speak } from '../../lib/tts';
+import { CHARACTER_VOICES, playPresetVoice, speak, waitForTTSIdle } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
 import { GameAvatar } from '../../components/GameAvatars';
 import {
@@ -263,8 +263,12 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
     if (state.phase === 'propose' && !state.players[state.leaderIndex].isHuman) {
       let cancelled = false;
       setAiBusy(true);
-      const timer = setTimeout(async () => {
+      const runPropose = async () => {
         try {
+          await waitForTTSIdle();
+          if (cancelled) return;
+          await new Promise((r) => setTimeout(r, 1000 + Math.floor(Math.random() * 400)));
+          if (cancelled) return;
           const leader = state.players[state.leaderIndex];
           const res = await aiProposeTeam(state, leader, llmConfig, effectiveLLM);
           if (cancelled) return;
@@ -295,10 +299,10 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
         } finally {
           if (!cancelled) setAiBusy(false);
         }
-      }, 1600);
+      };
+      runPropose();
       return () => {
         cancelled = true;
-        clearTimeout(timer);
       };
     }
 
@@ -306,14 +310,17 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
     if (state.phase === 'quest' && !state.proposedTeam.includes(0)) {
       let cancelled = false;
       setAiBusy(true);
-      const timer = setTimeout(() => {
+      const runQuest = async () => {
+        await waitForTTSIdle();
+        if (cancelled) return;
+        await new Promise((r) => setTimeout(r, 1200 + Math.floor(Math.random() * 400)));
         if (cancelled) return;
         setState((prev) => resolveQuest(prev));
         setAiBusy(false);
-      }, 2000);
+      };
+      runQuest();
       return () => {
         cancelled = true;
-        clearTimeout(timer);
       };
     }
 
@@ -321,8 +328,12 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
     if (state.phase === 'assassinate' && human.role !== 'assassin') {
       let cancelled = false;
       setAiBusy(true);
-      const timer = setTimeout(async () => {
+      const runAssassinate = async () => {
         try {
+          await waitForTTSIdle();
+          if (cancelled) return;
+          await new Promise((r) => setTimeout(r, 1400));
+          if (cancelled) return;
           const res = await aiAssassinateMerlin(state, llmConfig, effectiveLLM);
           if (cancelled) return;
           setState((prev) => {
@@ -350,10 +361,10 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
         } finally {
           if (!cancelled) setAiBusy(false);
         }
-      }, 2600);
+      };
+      runAssassinate();
       return () => {
         cancelled = true;
-        clearTimeout(timer);
       };
     }
   }, [state, human.role, llmConfig, effectiveLLM]);

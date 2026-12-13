@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { LLMConfig, isLLMReady } from '../../services/llm';
 import { sound } from '../../services/sound';
-import { playPresetVoice } from '../../lib/tts';
+import { playPresetVoice, waitForTTSIdle } from '../../lib/tts';
 import { recordGameOutcome } from '../../services/stats';
 import { GameAvatar } from '../../components/GameAvatars';
 import {
@@ -97,9 +97,13 @@ export const SplendorGame: React.FC<SplendorGameProps> = ({
     let cancelled = false;
     setAiThinking(true);
 
-    const aiDelay = 1350 + Math.floor(Math.random() * 450);
-    const timer = setTimeout(async () => {
+    const runAI = async () => {
       try {
+        await waitForTTSIdle();
+        if (cancelled) return;
+        const aiDelay = 900 + Math.floor(Math.random() * 350);
+        await new Promise((r) => setTimeout(r, aiDelay));
+        if (cancelled) return;
         const decision = await chooseSplendorAIAction(state, llmConfig, useLLM && llmReady);
         if (cancelled) return;
         setAiNote(decision.reason || '');
@@ -114,11 +118,11 @@ export const SplendorGame: React.FC<SplendorGameProps> = ({
       } finally {
         if (!cancelled) setAiThinking(false);
       }
-    }, aiDelay);
+    };
 
+    runAI();
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
   }, [state, llmConfig, useLLM, llmReady]);
 
