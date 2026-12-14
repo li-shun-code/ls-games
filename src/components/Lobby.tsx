@@ -17,6 +17,7 @@ import { AvatarId, GameAvatar, GameCoverArt } from './GameAvatars';
 
 export type GameId =
   | 'lobby'
+  | 'clashroyale'
   | 'clawmachine'
   | 'xiuxian'
   | 'xiangqi'
@@ -54,6 +55,19 @@ interface GameRoomMeta {
 }
 
 const GAME_ROOMS: GameRoomMeta[] = [
+  {
+    id: 'clashroyale',
+    category: 'strategy',
+    title: '皇室战纪 · 圣水对决',
+    tagline: '24名经典兵种法术自由构筑8卡组 · 双路实时推塔 · 支持三档人机与大模型AI指挥官',
+    playersLabel: '1v1 实时卡牌推塔',
+    modeTag: '策略桌游',
+    hot: true,
+    isNew: true,
+    avatars: ['royal_guard', 'avalon_percival', 'royal_princess'],
+    accentBorder: 'hover:border-sky-300',
+    btnColor: 'bg-sky-600 hover:bg-sky-700 text-white',
+  },
   {
     id: 'clawmachine',
     category: 'arcade',

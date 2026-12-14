@@ -607,9 +607,41 @@ export const GameCoverArt: React.FC<{
     | 'rummikub'
     | 'loveletter'
     | 'xiuxian'
-    | 'clawmachine';
+    | 'clawmachine'
+    | 'clashroyale';
   className?: string;
 }> = ({ game, className = 'w-full h-36' }) => {
+  if (game === 'clashroyale') {
+    return (
+      <svg viewBox="0 0 320 140" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="cov-cr" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#E0F2FE" />
+            <stop offset="50%" stopColor="#BAE6FD" />
+            <stop offset="100%" stopColor="#F0F9FF" />
+          </linearGradient>
+        </defs>
+        <rect width="320" height="140" fill="url(#cov-cr)" />
+        <rect x="0" y="61" width="320" height="18" fill="#0284C7" opacity="0.85" />
+        <rect x="70" y="56" width="38" height="28" rx="3" fill="#B47B46" stroke="#78350F" strokeWidth="1.5" />
+        <rect x="212" y="56" width="38" height="28" rx="3" fill="#B47B46" stroke="#78350F" strokeWidth="1.5" />
+        <g transform="translate(160, 26)">
+          <rect x="-20" y="-14" width="40" height="28" rx="6" fill="#E2E8F0" stroke="#475569" strokeWidth="2" />
+          <rect x="-14" y="-9" width="28" height="18" rx="4" fill="#DC2626" />
+          <path d="M-8 3 L-6 -5 L0 0 L6 -5 L8 3 Z" fill="#FDE047" />
+        </g>
+        <g transform="translate(160, 114)">
+          <rect x="-20" y="-14" width="40" height="28" rx="6" fill="#E2E8F0" stroke="#475569" strokeWidth="2" />
+          <rect x="-14" y="-9" width="28" height="18" rx="4" fill="#0284C7" />
+          <path d="M-8 3 L-6 -5 L0 0 L6 -5 L8 3 Z" fill="#FDE047" />
+        </g>
+        <circle cx="89" cy="70" r="13" fill="#FFFFFF" stroke="#0284C7" strokeWidth="2" />
+        <text x="89" y="75" textAnchor="middle" fontSize="14">🛡️</text>
+        <circle cx="231" cy="70" r="13" fill="#FFFFFF" stroke="#DC2626" strokeWidth="2" />
+        <text x="231" y="75" textAnchor="middle" fontSize="14">🐉</text>
+      </svg>
+    );
+  }
   if (game === 'clawmachine') {
     return (
       <svg viewBox="0 0 320 140" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">

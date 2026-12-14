@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   Gamepad2,
   Settings2,
@@ -9,6 +9,8 @@ import {
   ArrowLeft,
   Mic,
   MicOff,
+  RefreshCw,
+  X,
 } from 'lucide-react';
 import {
   LLMConfig,
@@ -24,6 +26,14 @@ import {
 } from './lib/tts';
 import { sound } from './services/sound';
 import { PlatformStats, loadStats, resetAllStats } from './services/stats';
+import {
+  DISPLAY_VERSION,
+  BUILD_ID,
+  VersionManifest,
+  checkForNewVersion,
+  forceRefreshToVersion,
+  markCurrentBuildLoaded,
+} from './services/version';
 import { LLMConfigModal } from './components/LLMConfigModal';
 import { TTSConfigModal } from './components/TTSConfigModal';
 import { GameId, Lobby } from './components/Lobby';
@@ -38,6 +48,7 @@ import { RummikubGame } from './games/rummikub/RummikubGame';
 import { LoveLetterGame } from './games/loveletter/LoveLetterGame';
 import { XiuxianGame } from './games/xiuxian/XiuxianGame';
 import { ClawMachineGame } from './games/clawmachine/ClawMachineGame';
+import { ClashRoyaleGame } from './games/clashroyale/ClashRoyaleGame';
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<GameId>('lobby');
@@ -47,9 +58,72 @@ export default function App() {
   const [ttsConfigOpen, setTtsConfigOpen] = useState(false);
   const [muted, setMuted] = useState<boolean>(() => sound.isMuted());
   const [stats, setStats] = useState<PlatformStats>(() => loadStats());
+  const [updateInfo, setUpdateInfo] = useState<VersionManifest | null>(null);
+  const [dismissedBuild, setDismissedBuild] = useState<string | null>(null);
+  const [checkingVersion, setCheckingVersion] = useState(false);
+  const [updatingVersion, setUpdatingVersion] = useState(false);
+  const [versionToast, setVersionToast] = useState<string | null>(null);
 
   const llmReady = isLLMReady(llmConfig);
   const isPlayingGame = activeGame !== 'lobby';
+
+  const showVersionToast = useCallback((msg: string) => {
+    setVersionToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!versionToast) return;
+    const timer = window.setTimeout(() => setVersionToast(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [versionToast]);
+
+  const runVersionCheck = useCallback(async (manual = false) => {
+    if (manual) setCheckingVersion(true);
+    try {
+      const { hasUpdate, remote } = await checkForNewVersion();
+      if (hasUpdate && remote) {
+        setUpdateInfo(remote);
+        setDismissedBuild(null);
+        if (manual) {
+          showVersionToast(`发现新版本 v${remote.version}，请点击顶部横幅立即更新`);
+        }
+      } else if (manual) {
+        showVersionToast(
+          remote
+            ? `当前已是最新版本 (${DISPLAY_VERSION})`
+            : `当前版本 ${DISPLAY_VERSION}，暂未检测到新版本`
+        );
+      }
+    } finally {
+      if (manual) setCheckingVersion(false);
+    }
+  }, [showVersionToast]);
+
+  useEffect(() => {
+    markCurrentBuildLoaded();
+    void runVersionCheck(false);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void runVersionCheck(false);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    const intervalId = window.setInterval(() => {
+      void runVersionCheck(false);
+    }, 5 * 60 * 1000);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, [runVersionCheck]);
+
+  const handleApplyUpdate = async () => {
+    if (updatingVersion) return;
+    setUpdatingVersion(true);
+    await forceRefreshToVersion(updateInfo);
+  };
 
   const handleSaveLLMConfig = (next: LLMConfig) => {
     setLlmConfig(next);
@@ -84,6 +158,9 @@ export default function App() {
     setStats(resetAllStats());
   };
 
+  const showUpdateBanner =
+    updateInfo !== null && dismissedBuild !== updateInfo.buildId;
+
   return (
     <div
       className={`text-stone-900 flex flex-col touch-manipulation overscroll-none ${
@@ -92,17 +169,63 @@ export default function App() {
           : 'min-h-[100dvh] bg-stone-50'
       }`}
     >
+      {/* Version Update Banner */}
+      {showUpdateBanner && updateInfo && (
+        <div className="shrink-0 z-50 bg-sky-600 text-white border-b border-sky-700/60 shadow-sm">
+          <div className="max-w-7xl mx-auto px-3.5 sm:px-4 py-2 flex items-center justify-between gap-2 text-xs sm:text-sm">
+            <div className="flex items-center gap-2 min-w-0">
+              <RefreshCw
+                className={`w-4 h-4 shrink-0 ${updatingVersion ? 'animate-spin' : ''}`}
+              />
+              <span className="truncate">
+                发现新版本 <strong>v{updateInfo.version}</strong>（旧缓存可能影响体验，更新将完整保留你的游戏存档）
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={updatingVersion}
+                onClick={handleApplyUpdate}
+                className="px-3 py-1 rounded-lg bg-white text-sky-700 font-semibold text-xs hover:bg-sky-50 disabled:opacity-60 transition-colors"
+              >
+                {updatingVersion ? '更新中...' : '立即更新'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedBuild(updateInfo.buildId)}
+                title="稍后再说"
+                className="p-1 rounded-lg text-sky-100 hover:bg-sky-700/60 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Navbar: ONLY shown in Lobby so gameplay is 100% distraction-free */}
       {!isPlayingGame && (
         <header className="shrink-0 h-[58px] z-30 border-b border-stone-200/80 bg-white/95 backdrop-blur-md">
           <div className="max-w-7xl mx-auto px-3.5 sm:px-4 h-full flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-600">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="p-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-600 shrink-0">
                 <Gamepad2 className="w-5 h-5 sm:w-4 sm:h-4" />
               </div>
-              <div className="font-serif font-bold text-base text-stone-900 leading-none">
+              <div className="font-serif font-bold text-base text-stone-900 leading-none truncate">
                 弈境 · 智棋杀
               </div>
+              <button
+                type="button"
+                onClick={() => void runVersionCheck(true)}
+                disabled={checkingVersion}
+                title={`当前版本 ${DISPLAY_VERSION} (构建 ${BUILD_ID})，点击检查更新`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 transition-colors shrink-0"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${checkingVersion ? 'animate-spin' : ''}`}
+                />
+                <span>{DISPLAY_VERSION}</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-2">
@@ -205,6 +328,13 @@ export default function App() {
         {activeGame === 'clawmachine' && (
           <ClawMachineGame onStatsUpdated={refreshStats} />
         )}
+        {activeGame === 'clashroyale' && (
+          <ClashRoyaleGame
+            llmConfig={llmConfig}
+            onOpenLLMConfig={() => setConfigOpen(true)}
+            onStatsUpdated={refreshStats}
+          />
+        )}
         {activeGame === 'xiuxian' && (
           <XiuxianGame
             llmConfig={llmConfig}
@@ -292,6 +422,13 @@ export default function App() {
         onClose={() => setTtsConfigOpen(false)}
         onSave={handleSaveTTSConfig}
       />
+
+      {/* Version Check Toast */}
+      {versionToast && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-sky-700 text-white text-xs font-medium shadow-lg pointer-events-none">
+          {versionToast}
+        </div>
+      )}
     </div>
   );
 }
