@@ -8,7 +8,6 @@ export interface OutfitMeta {
   id: OutfitId;
   name: string;
   desc: string;
-  /** Path relative to public/, e.g. ./assets/xiuxian/characters/su_qingxue_default_sheet.png */
   spriteSheetPath: string;
   unlockHint: string;
 }
@@ -28,21 +27,13 @@ export interface CharacterDef {
   homeLocation: LocationId;
   themeColor: string;
   accentGradient: string;
-  /** For core heroines: true -> uses 2x2 expression sprite sheet per outfit */
   hasSpriteSheet: boolean;
-  /** For supporting NPCs (single cutout PNG) */
   singlePortraitPath?: string;
-  /** For core heroines (multiple outfits, each with a 2x2 expression sheet) */
   outfits?: Record<OutfitId, OutfitMeta>;
-  /** Initial affection */
   initialAffection: number;
-  /** Greeting lines for offline / first meet */
   greetings: Record<Expression, string>;
-  /** Offline topic replies */
   offlineReplies: string[];
-  /** Dual cultivation exclusive flavor text */
   dualCultivationFlavor?: string;
-  /** Dao companion vow line */
   daoVowLine?: string;
 }
 
@@ -65,18 +56,22 @@ export interface LocationDef {
   fallbackGradient: string;
   qiBonus: number;
   residentIds: string[];
+  forageHerbs: string[];
+  enemyIds: string[];
 }
 
 export interface ItemDef {
   id: string;
   name: string;
-  category: 'pill' | 'gift' | 'token' | 'manual';
+  category: 'pill' | 'gift' | 'token' | 'herb';
   price: number;
   desc: string;
   expGain?: number;
   hpGain?: number;
+  mpGain?: number;
   affectionGain?: number;
   breakthroughBonus?: number;
+  combatShield?: number;
 }
 
 export interface DualTechnique {
@@ -95,9 +90,105 @@ export interface RealmDef {
   name: string;
   stage: string;
   maxExp: number;
+  maxHp: number;
+  maxMp: number;
+  atk: number;
+  def: number;
   lifespan: number;
   breakthroughRate: number;
   titleReward: string;
+}
+
+export interface AlchemyRecipe {
+  id: string;
+  pillId: string;
+  name: string;
+  tier: '一阶' | '二阶' | '三阶';
+  desc: string;
+  ingredients: Record<string, number>;
+  idealHeatMin: number;
+  idealHeatMax: number;
+  expReward: number;
+}
+
+export type PillGrade = '下品' | '中品' | '上品' | '极品';
+
+export interface PlayerSkill {
+  id: string;
+  name: string;
+  mpCost: number;
+  desc: string;
+  multiplier: number;
+  shieldGain?: number;
+  healAmount?: number;
+  minRealmIndex?: number;
+  tag: '剑诀' | '护体' | '雷法' | '神通';
+}
+
+export interface EnemyDef {
+  id: string;
+  name: string;
+  title: string;
+  realmLabel: string;
+  location: LocationId;
+  imagePath: string;
+  maxHp: number;
+  atk: number;
+  def: number;
+  skills: { name: string; multiplier: number; desc: string }[];
+  expReward: number;
+  stonesReward: number;
+  dropItems: { id: string; count: number }[];
+  isBoss?: boolean;
+}
+
+export interface PetDef {
+  id: string;
+  name: string;
+  species: string;
+  rarity: '灵兽' | '异兽' | '仙兽';
+  imagePath: string;
+  adoptPrice: number;
+  desc: string;
+  passiveDesc: string;
+  combatSkillName: string;
+  combatSkillDesc: string;
+  baseAtk: number;
+  baseHeal?: number;
+  baseShield?: number;
+  seclusionBonus?: number;
+  forageBonus?: number;
+}
+
+export interface OwnedPet {
+  id: string;
+  level: number;
+  exp: number;
+  bond: number;
+}
+
+export interface PuzzleDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  location: LocationId;
+  storyPrompt: string;
+  clueText: string;
+  hintText: string;
+  symbols: { id: string; label: string; sub: string }[];
+  solution: string[];
+  rewardExp: number;
+  rewardStones: number;
+  rewardItems: { id: string; count: number }[];
+  flagOnSolve: string;
+}
+
+export interface StoryRequirement {
+  type: 'puzzle' | 'combat' | 'alchemy' | 'realm';
+  targetId?: string; // puzzleId, enemyId, pillId
+  minRealmIndex?: number;
+  label: string;
+  actionText: string;
 }
 
 export interface StoryChoice {
@@ -107,6 +198,7 @@ export interface StoryChoice {
   expGain?: number;
   stonesGain?: number;
   giveItem?: { id: string; count: number };
+  givePetId?: string;
   setFlag?: string;
   unlockOutfit?: { charId: string; outfit: OutfitId };
   requireRealmIndex?: number;
@@ -117,13 +209,14 @@ export interface StoryNode {
   chapter: number;
   chapterTitle: string;
   location: LocationId;
-  speakerId?: string; // character id, or 'player', or undefined for narrator
+  speakerId?: string;
   speakerName?: string;
   expression?: Expression;
   outfitOverride?: OutfitId;
   cgPath?: string;
   cgCaption?: string;
   text: string;
+  requirement?: StoryRequirement;
   nextNodeId?: string;
   choices?: StoryChoice[];
   isEnding?: boolean;
@@ -160,7 +253,7 @@ export interface ChronicleEntry {
   id: string;
   day: number;
   text: string;
-  kind: 'story' | 'romance' | 'cultivation' | 'adventure';
+  kind: 'story' | 'romance' | 'cultivation' | 'adventure' | 'combat' | 'alchemy';
 }
 
 export interface XiuxianSaveState {
@@ -169,10 +262,19 @@ export interface XiuxianSaveState {
   day: number;
   realmIndex: number;
   exp: number;
+  hp: number;
+  mp: number;
   spiritStones: number;
   stamina: number;
   maxStamina: number;
   breakthroughBonus: number;
+  alchemyLevel: number;
+  alchemyExp: number;
+  craftedPills: Record<string, number>;
+  defeatedEnemies: Record<string, number>;
+  solvedPuzzles: string[];
+  pets: OwnedPet[];
+  activePetId: string | null;
   currentLocation: LocationId;
   currentStoryNodeId: string;
   completedStoryNodes: string[];

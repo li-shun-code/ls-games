@@ -5,8 +5,9 @@ import {
   XiuxianSaveState,
 } from './types';
 import { CHARACTERS } from './data/characters';
+import { REALMS } from './data/world';
 
-const STORAGE_KEY = 'yijing_xiuxian_save_v1';
+const STORAGE_KEY = 'yijing_xiuxian_save_v2';
 
 export function createInitialSaveState(playerName = '林青玄'): XiuxianSaveState {
   const npcs: Record<string, NPCState> = {};
@@ -30,22 +31,36 @@ export function createInitialSaveState(playerName = '林青玄'): XiuxianSaveSta
     };
   }
 
+  const r0 = REALMS[0];
   return {
-    version: 1,
+    version: 2,
     playerName,
     day: 1,
     realmIndex: 0,
     exp: 20,
-    spiritStones: 120,
+    hp: r0.maxHp,
+    mp: r0.maxMp,
+    spiritStones: 160,
     stamina: 100,
     maxStamina: 100,
     breakthroughBonus: 0,
+    alchemyLevel: 1,
+    alchemyExp: 0,
+    craftedPills: {},
+    defeatedEnemies: {},
+    solvedPuzzles: [],
+    pets: [],
+    activePetId: null,
     currentLocation: 'sect_gate',
     currentStoryNodeId: 'ch1_start',
     completedStoryNodes: [],
     flags: {},
     inventory: {
       juli_pill: 2,
+      huichun_pill: 2,
+      spirit_grass: 4,
+      frost_dew: 2,
+      crimson_lotus: 1,
       spirit_tea: 1,
       ice_jade: 1,
     },
@@ -54,7 +69,7 @@ export function createInitialSaveState(playerName = '林青玄'): XiuxianSaveSta
       {
         id: 'chr_init',
         day: 1,
-        text: `${playerName}拜入青冥宗，踏上漫漫问道长生路。`,
+        text: `${playerName}踏上青冥山门白玉石阶，正式开启炼丹、御剑、驯宠与问道长生之旅。`,
         kind: 'story',
       },
     ],
@@ -86,9 +101,19 @@ export function loadXiuxianSave(): XiuxianSaveState {
         }
       }
     }
+    const realm = REALMS[parsed.realmIndex ?? 0] ?? REALMS[0];
     return {
       ...base,
       ...parsed,
+      hp: parsed.hp ?? realm.maxHp,
+      mp: parsed.mp ?? realm.maxMp,
+      alchemyLevel: parsed.alchemyLevel ?? 1,
+      alchemyExp: parsed.alchemyExp ?? 0,
+      craftedPills: { ...(parsed.craftedPills || {}) },
+      defeatedEnemies: { ...(parsed.defeatedEnemies || {}) },
+      solvedPuzzles: parsed.solvedPuzzles || [],
+      pets: parsed.pets || [],
+      activePetId: parsed.activePetId ?? null,
       npcs: mergedNpcs,
       inventory: { ...base.inventory, ...(parsed.inventory || {}) },
       flags: { ...(parsed.flags || {}) },
@@ -131,7 +156,6 @@ export function addNPCMemory(
   if (!target) return npcs;
   const trimmed = summary.trim();
   if (!trimmed) return npcs;
-  // Deduplicate identical recent summary
   if (target.memories.some((m) => m.summary === trimmed)) return npcs;
   const entry: NPCMemoryItem = {
     id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
