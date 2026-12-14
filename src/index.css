@@ -9,6 +9,8 @@
     height: 100%;
     background-color: #fafaf9;
     color: #1c1917;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 

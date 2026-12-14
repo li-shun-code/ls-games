@@ -85,7 +85,7 @@ const PokerCardView: React.FC<PokerCardViewProps> = ({
     return (
       <div
         className={`${
-          compact ? 'w-7 h-10 rounded-md' : 'w-11 h-16 sm:w-12 sm:h-[72px] rounded-xl'
+          compact ? 'w-8 h-11 sm:w-9 sm:h-12 rounded-md' : 'w-12 h-[72px] rounded-xl'
         } border border-stone-300 bg-gradient-to-br from-amber-50 to-stone-200 shadow-sm flex items-center justify-center select-none`}
       >
         <div className="w-4/5 h-4/5 rounded border border-amber-300/70 bg-amber-100/50" />
@@ -99,15 +99,15 @@ const PokerCardView: React.FC<PokerCardViewProps> = ({
   if (compact) {
     return (
       <div
-        className={`w-7 h-10 sm:w-10 sm:h-14 rounded-md sm:rounded-lg border bg-white shadow-sm flex flex-col items-center justify-between py-0.5 sm:py-1 px-0.5 sm:px-1 select-none ${
+        className={`w-9 h-12 sm:w-10 sm:h-14 rounded-md sm:rounded-lg border bg-white shadow-sm flex flex-col items-center justify-between py-0.5 sm:py-1 px-1 select-none ${
           red ? 'border-red-200 text-red-600' : 'border-stone-300 text-stone-900'
         }`}
       >
-        <div className="w-full flex items-center justify-between text-[9px] sm:text-[10px] font-bold leading-none">
+        <div className="w-full flex items-center justify-between text-[11px] sm:text-[10px] font-bold leading-none">
           <span>{isJoker ? (card.rank === 17 ? '大' : '小') : card.label}</span>
           <span>{isJoker ? '★' : card.suit}</span>
         </div>
-        <div className="text-xs sm:text-sm leading-none font-bold">
+        <div className="text-sm leading-none font-bold">
           {isJoker ? '王' : card.suit}
         </div>
       </div>
@@ -118,21 +118,21 @@ const PokerCardView: React.FC<PokerCardViewProps> = ({
     <button
       type="button"
       onClick={onClick}
-      className={`relative w-10 h-[60px] sm:w-[58px] sm:h-[86px] rounded-lg sm:rounded-xl border bg-white shadow-sm transition-all duration-150 flex flex-col justify-between p-1 sm:p-1.5 select-none text-left ${
+      className={`relative w-[50px] h-[74px] sm:w-[58px] sm:h-[86px] rounded-lg sm:rounded-xl border bg-white shadow-sm transition-all duration-150 flex flex-col justify-between p-1.5 select-none text-left ${
         selected
           ? '-translate-y-3 sm:-translate-y-4 border-amber-500 ring-2 ring-amber-400/50 shadow-md z-20'
           : 'border-stone-300 hover:-translate-y-1.5 hover:border-amber-300'
       } ${red ? 'text-red-600' : 'text-stone-900'}`}
     >
       <div className="flex flex-col items-start leading-none">
-        <span className={`font-bold ${isJoker ? 'text-[10px] sm:text-[11px]' : 'text-xs sm:text-base'}`}>
+        <span className={`font-bold ${isJoker ? 'text-[11px]' : 'text-sm sm:text-base'}`}>
           {isJoker ? (card.rank === 17 ? '大王' : '小王') : card.label}
         </span>
-        {!isJoker && <span className="text-[10px] sm:text-xs mt-0.5">{card.suit}</span>}
+        {!isJoker && <span className="text-xs mt-0.5">{card.suit}</span>}
       </div>
       <div
         className={`self-end leading-none ${
-          isJoker ? 'text-sm sm:text-xl font-serif font-bold' : 'text-base sm:text-2xl'
+          isJoker ? 'text-base sm:text-xl font-serif font-bold' : 'text-lg sm:text-2xl'
         }`}
       >
         {isJoker ? '★' : card.suit}
@@ -352,8 +352,9 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
       sound.playPieceMove();
     }
 
+    const comboKey = getComboVoiceKey(combo);
+
     if (remaining.length > 0) {
-      const comboKey = getComboVoiceKey(combo);
       if (remaining.length === 1 || remaining.length === 2) {
         void playPresetVoiceAsync(comboKey).then((ok) => {
           if (ok) {
@@ -386,13 +387,14 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
       const humanWon = humanIsLandlord ? landlordWon : !landlordWon;
       if (humanWon) {
         sound.playWin();
-        playPresetVoice('win');
         recordGameOutcome('doudizhu', 'win');
       } else {
         sound.playLose();
-        playPresetVoice('lose');
         recordGameOutcome('doudizhu', 'loss');
       }
+      void playPresetVoiceAsync(comboKey).then(() => {
+        playPresetVoice(humanWon ? 'win' : 'lose', { interrupt: false });
+      });
       onStatsUpdated?.();
       setStatusBanner(
         humanWon
@@ -613,7 +615,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-white flex flex-col items-center justify-center px-2 sm:px-4 pt-11 pb-2 sm:py-4">
+    <div className="relative h-full w-full overflow-hidden bg-white flex flex-col items-center justify-center px-1.5 sm:px-4 pt-12 pb-2 sm:py-4">
       {/* Centered Single-Screen Container */}
       <div className="w-full max-w-5xl h-full max-h-[840px] flex flex-col gap-2">
         {/* Top Compact Control Bar */}
@@ -856,11 +858,11 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
               {/* Bidding Buttons */}
               {phase === 'bidding' && currentTurn === 0 && (
-                <div className="flex items-center gap-1 sm:gap-1.5">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => applyBid(0, 0)}
-                    className="px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 transition-colors"
+                    className="px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-sm sm:text-xs font-semibold border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 transition-colors"
                   >
                     不叫
                   </button>
@@ -870,7 +872,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
                       type="button"
                       disabled={score <= maxBid}
                       onClick={() => applyBid(0, score)}
-                      className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                      className={`px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-sm sm:text-xs font-semibold transition-colors ${
                         score <= maxBid
                           ? 'bg-stone-100 text-stone-400 cursor-not-allowed'
                           : 'bg-amber-600 text-white hover:bg-amber-700 shadow-sm'
@@ -884,30 +886,30 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
               {/* Playing Buttons */}
               {phase === 'playing' && isHumanTurn && (
-                <div className="flex items-center gap-1 sm:gap-1.5">
+                <div className="flex items-center gap-1.5">
                   {!isHumanLeading && (
                     <button
                       type="button"
                       onClick={handleHumanPass}
-                      className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 transition-colors"
+                      className="inline-flex items-center gap-1 px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-sm sm:text-xs font-semibold border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 transition-colors"
                     >
-                      <Ban className="w-3.5 h-3.5" />
+                      <Ban className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       不出
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={handleHumanHint}
-                    className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors"
+                    className="inline-flex items-center gap-1 px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-sm sm:text-xs font-semibold border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors"
                   >
-                    <Lightbulb className="w-3.5 h-3.5" />
+                    <Lightbulb className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     提示
                   </button>
                   {selectedIds.size > 0 && (
                     <button
                       type="button"
                       onClick={() => setSelectedIds(new Set())}
-                      className="px-2 py-1.5 rounded-xl text-xs font-medium text-stone-500 hover:text-stone-900"
+                      className="px-2.5 py-2 sm:py-1.5 rounded-xl text-sm sm:text-xs font-medium text-stone-500 hover:text-stone-900"
                     >
                       重选
                     </button>
@@ -916,13 +918,13 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
                     type="button"
                     disabled={!canHumanPlaySelected}
                     onClick={handleHumanPlay}
-                    className={`inline-flex items-center gap-1 px-3 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 px-4 py-2 sm:py-1.5 rounded-xl text-sm sm:text-xs font-semibold transition-colors ${
                       canHumanPlaySelected
                         ? 'bg-stone-900 text-white hover:bg-stone-800 shadow-sm'
                         : 'bg-stone-200 text-stone-400 cursor-not-allowed'
                     }`}
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <CheckCircle2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     出牌
                   </button>
                 </div>
@@ -931,7 +933,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
 
             {/* Human Cards Fan/Row (Auto-wraps neatly on mobile when >10 cards) */}
             <div className="w-full pt-3 sm:pt-4 pb-1 flex items-end justify-center overflow-visible">
-              <div className="flex flex-wrap sm:flex-nowrap items-end justify-center gap-y-1 max-w-full">
+              <div className="flex flex-wrap sm:flex-nowrap items-end justify-center gap-y-1.5 max-w-full">
                 {humanHand.map((card, idx) => (
                   <div
                     key={card.id}
@@ -939,8 +941,8 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
                       idx === 0
                         ? ''
                         : humanHand.length > 15
-                        ? '-ml-4 sm:-ml-5'
-                        : '-ml-3 sm:-ml-3.5'
+                        ? '-ml-3.5 sm:-ml-5'
+                        : '-ml-2.5 sm:-ml-3.5'
                     }
                   >
                     <PokerCardView

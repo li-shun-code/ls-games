@@ -274,8 +274,8 @@ export const RummikubGame: React.FC<RummikubGameProps> = ({
     const meta = TILE_COLOR_META[tile.color];
     const baseSize =
       size === 'sm'
-        ? 'w-7 h-9 sm:w-8 sm:h-10 text-xs sm:text-sm rounded-lg'
-        : 'w-9 h-12 sm:w-11 sm:h-14 text-sm sm:text-lg rounded-xl';
+        ? 'w-8 h-10 sm:w-8 sm:h-10 text-sm rounded-lg'
+        : 'w-11 h-14 sm:w-11 sm:h-14 text-base sm:text-lg rounded-xl';
 
     return (
       <button
@@ -292,7 +292,7 @@ export const RummikubGame: React.FC<RummikubGameProps> = ({
         <span className={tile.isJoker ? 'text-amber-600' : meta.text}>
           {tile.isJoker ? '★' : tile.num}
         </span>
-        <span className="text-[8px] sm:text-[9px] text-stone-400 font-semibold leading-none mt-0.5">
+        <span className="text-[10px] sm:text-[9px] text-stone-400 font-semibold leading-none mt-0.5">
           {tile.isJoker ? '百搭' : meta.name}
         </span>
       </button>
@@ -300,7 +300,7 @@ export const RummikubGame: React.FC<RummikubGameProps> = ({
   };
 
   return (
-    <div className="relative h-full w-full bg-white flex flex-col items-center justify-center overflow-hidden px-2 sm:px-4 pt-11 pb-2 sm:py-3">
+    <div className="relative h-full w-full bg-white flex flex-col items-center justify-center overflow-hidden px-1.5 sm:px-4 pt-12 pb-2 sm:py-3">
       <div className="w-full max-w-4xl h-full max-h-[820px] flex flex-col justify-between gap-2 min-h-0">
         {/* Top Bar: AI Opponent + Pool Count + Settings */}
         <div className="shrink-0 flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-2xl px-3 py-1.5 sm:py-2">
@@ -437,25 +437,25 @@ export const RummikubGame: React.FC<RummikubGameProps> = ({
                   type="button"
                   disabled={!isHumanTurn}
                   onClick={handleHint}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-700 text-xs font-semibold hover:bg-amber-50 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-white border border-amber-300 text-amber-700 text-sm sm:text-xs font-semibold hover:bg-amber-50 disabled:opacity-40"
                 >
-                  <Lightbulb className="w-3.5 h-3.5" />
+                  <Lightbulb className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   提示
                 </button>
                 <button
                   type="button"
                   disabled={!isHumanTurn || !selectedCheck.valid}
                   onClick={handlePlayMeld}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40 shadow-sm"
+                  className="inline-flex items-center gap-1 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-xl bg-emerald-600 text-white text-sm sm:text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40 shadow-sm"
                 >
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   出牌组{selectedCheck.valid ? ` (${selectedCheck.points}点)` : ''}
                 </button>
                 <button
                   type="button"
                   disabled={!isHumanTurn}
                   onClick={handleEndOrDraw}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-900 text-white text-xs font-semibold hover:bg-stone-800 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-xl bg-stone-900 text-white text-sm sm:text-xs font-semibold hover:bg-stone-800 disabled:opacity-40"
                 >
                   {playedThisTurn ? '结束回合' : '摸牌过'}
                 </button>
@@ -465,7 +465,7 @@ export const RummikubGame: React.FC<RummikubGameProps> = ({
         </div>
 
         {/* Human Tile Rack (Auto-wrapping, mobile-friendly) */}
-        <div className="shrink-0 max-h-[145px] sm:max-h-[160px] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-2 flex flex-wrap items-center justify-center gap-1.5 shadow-sm">
+        <div className="shrink-0 max-h-[185px] sm:max-h-[160px] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-2 flex flex-wrap items-center justify-center gap-1.5 shadow-sm">
           {displayedHand.map((tile) =>
             renderTileBadge(tile, 'lg', selectedIds.includes(tile.id), () => toggleSelect(tile.id))
           )}

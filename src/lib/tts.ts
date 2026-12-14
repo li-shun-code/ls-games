@@ -122,14 +122,20 @@ interface QueueItem {
 }
 
 let activeAudio: HTMLAudioElement | null = null;
+let activeBufferSource: AudioBufferSourceNode | null = null;
+let activePresetCount = 0;
 let activeAudioFinish: (() => void) | null = null;
 let playQueue: QueueItem[] = [];
 let isPlayingQueue = false;
 let playbackToken = 0;
 let idleWaiters: Array<() => void> = [];
 
+function isTTSBusy(): boolean {
+  return Boolean(activeAudio || activeBufferSource || activePresetCount > 0 || isPlayingQueue || playQueue.length > 0);
+}
+
 function notifyIdleIfDone(): void {
-  if (!activeAudio && !isPlayingQueue && playQueue.length === 0) {
+  if (!isTTSBusy()) {
     const waiters = idleWaiters.splice(0, idleWaiters.length);
     waiters.forEach((fn) => fn());
   }
@@ -137,7 +143,7 @@ function notifyIdleIfDone(): void {
 
 /** Wait until all currently playing or queued TTS audio (preset or dynamic) finishes */
 export function waitForTTSIdle(maxWaitMs = 18000): Promise<void> {
-  if (!activeAudio && !isPlayingQueue && playQueue.length === 0) {
+  if (!isTTSBusy()) {
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {
@@ -301,7 +307,44 @@ export type PresetVoiceKey =
   | 'av_assassinate'
   | 'rm_meld';
 
-const presetAudioCache = new Map<PresetVoiceKey, HTMLAudioElement>();
+const presetBufferCache = new Map<PresetVoiceKey, AudioBuffer>();
+let presetAudioCtx: AudioContext | null = null;
+let audioUnlocked = false;
+
+function getPresetAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (!presetAudioCtx) {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    presetAudioCtx = new AudioCtx();
+  }
+  if (presetAudioCtx.state === 'suspended') {
+    presetAudioCtx.resume().catch(() => {});
+  }
+  return presetAudioCtx;
+}
+
+/** Unlock Web Audio API on the very first user gesture so subsequent async AI turns never get blocked by autoplay policy */
+function setupAudioUnlockListeners(): void {
+  if (typeof window === 'undefined' || audioUnlocked) return;
+  const unlock = () => {
+    audioUnlocked = true;
+    const ctx = getPresetAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    window.removeEventListener('pointerdown', unlock, true);
+    window.removeEventListener('keydown', unlock, true);
+    window.removeEventListener('touchstart', unlock, true);
+  };
+  window.addEventListener('pointerdown', unlock, true);
+  window.addEventListener('keydown', unlock, true);
+  window.addEventListener('touchstart', unlock, true);
+}
+
+setupAudioUnlockListeners();
 
 function getPresetAudioUrl(key: PresetVoiceKey): string {
   const base =
@@ -312,6 +355,21 @@ function getPresetAudioUrl(key: PresetVoiceKey): string {
   return `${normalizedBase}audio/tts/${key}.mp3`;
 }
 
+async function loadPresetBuffer(key: PresetVoiceKey, ctx: AudioContext): Promise<AudioBuffer | null> {
+  const cached = presetBufferCache.get(key);
+  if (cached) return cached;
+  try {
+    const resp = await fetch(getPresetAudioUrl(key));
+    if (!resp.ok) return null;
+    const arrayBuf = await resp.arrayBuffer();
+    const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+    presetBufferCache.set(key, decoded);
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
 /** Play a pre-generated static MP3 voice clip bundled in public/audio/tts/ */
 export function playPresetVoice(
   key: PresetVoiceKey,
@@ -320,7 +378,7 @@ export function playPresetVoice(
   void playPresetVoiceAsync(key, opts);
 }
 
-/** Play a pre-generated static MP3 and resolve when playback completes or is interrupted */
+/** Play a pre-generated static MP3 via unlocked Web Audio API (reliable during async AI turns) and resolve when playback completes */
 export function playPresetVoiceAsync(
   key: PresetVoiceKey,
   opts?: { interrupt?: boolean }
@@ -330,45 +388,107 @@ export function playPresetVoiceAsync(
   if (interrupt) {
     stopTTS();
   }
-  let audio = presetAudioCache.get(key);
-  if (!audio) {
-    audio = new Audio(getPresetAudioUrl(key));
-    audio.preload = 'auto';
-    presetAudioCache.set(key, audio);
+
+  const token = playbackToken;
+  const ctx = getPresetAudioContext();
+  activePresetCount += 1;
+
+  const releaseSlot = () => {
+    activePresetCount = Math.max(0, activePresetCount - 1);
+    notifyIdleIfDone();
+  };
+
+  // Primary path: Web Audio API (immune to per-element HTMLAudioElement autoplay blocks on async AI turns)
+  if (ctx) {
+    return (async () => {
+      try {
+        if (ctx.state === 'suspended') {
+          try {
+            await ctx.resume();
+          } catch {
+            // ignore
+          }
+        }
+        const buffer = await loadPresetBuffer(key, ctx);
+        if (!buffer || token !== playbackToken) {
+          return false;
+        }
+
+        return await new Promise<boolean>((resolve) => {
+          let settled = false;
+          const source = ctx.createBufferSource();
+          const gain = ctx.createGain();
+          source.buffer = buffer;
+          gain.gain.value = Math.max(0, Math.min(1, currentConfig.volume));
+          source.connect(gain);
+          gain.connect(ctx.destination);
+
+          const finish = (played: boolean) => {
+            if (settled) return;
+            settled = true;
+            source.onended = null;
+            if (activeBufferSource === source) {
+              activeBufferSource = null;
+              activeAudioFinish = null;
+            }
+            resolve(played);
+          };
+
+          activeBufferSource = source;
+          activeAudioFinish = () => {
+            try {
+              source.stop();
+            } catch {
+              // ignore
+            }
+            finish(false);
+          };
+
+          source.onended = () => finish(true);
+          try {
+            source.start(0);
+          } catch {
+            finish(false);
+          }
+        });
+      } finally {
+        releaseSlot();
+      }
+    })();
   }
 
+  // Fallback path: HTMLAudioElement
+  const audio = new Audio(getPresetAudioUrl(key));
   return new Promise<boolean>((resolve) => {
     let settled = false;
     const finish = (played: boolean) => {
       if (settled) return;
       settled = true;
-      audio!.onended = null;
-      audio!.onerror = null;
+      audio.onended = null;
+      audio.onerror = null;
       if (activeAudio === audio) {
         activeAudio = null;
         activeAudioFinish = null;
       }
+      releaseSlot();
       resolve(played);
-      notifyIdleIfDone();
     };
 
     try {
-      audio!.pause();
-      audio!.currentTime = 0;
-      audio!.volume = Math.max(0, Math.min(1, currentConfig.volume));
-      activeAudio = audio!;
+      audio.volume = Math.max(0, Math.min(1, currentConfig.volume));
+      activeAudio = audio;
       activeAudioFinish = () => {
         try {
-          audio!.pause();
-          audio!.currentTime = 0;
+          audio.pause();
+          audio.currentTime = 0;
         } catch {
           // ignore
         }
         finish(false);
       };
-      audio!.onended = () => finish(true);
-      audio!.onerror = () => finish(false);
-      audio!.play().catch(() => finish(false));
+      audio.onended = () => finish(true);
+      audio.onerror = () => finish(false);
+      audio.play().catch(() => finish(false));
     } catch {
       finish(false);
     }
@@ -384,14 +504,24 @@ export function stopTTS(): void {
     const fn = activeAudioFinish;
     activeAudioFinish = null;
     fn();
-  } else if (activeAudio) {
-    try {
-      activeAudio.pause();
-      activeAudio.currentTime = 0;
-    } catch {
-      // ignore
+  } else {
+    if (activeBufferSource) {
+      try {
+        activeBufferSource.stop();
+      } catch {
+        // ignore
+      }
+      activeBufferSource = null;
     }
-    activeAudio = null;
+    if (activeAudio) {
+      try {
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      activeAudio = null;
+    }
   }
   notifyIdleIfDone();
 }

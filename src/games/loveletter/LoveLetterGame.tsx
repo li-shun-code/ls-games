@@ -159,7 +159,7 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
   };
 
   return (
-    <div className="relative h-full w-full bg-white flex flex-col items-center justify-center overflow-hidden px-2 sm:px-4 pt-11 pb-2 sm:py-3">
+    <div className="relative h-full w-full bg-white flex flex-col items-center justify-center overflow-hidden px-1.5 sm:px-4 pt-12 pb-2 sm:py-3">
       <div className="w-full max-w-4xl h-full max-h-[820px] flex flex-col justify-between gap-2 min-h-0">
         {/* Top Bar: Round + Deck + Settings */}
         <div className="shrink-0 flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-2xl px-3 py-1.5 sm:py-2">
@@ -215,20 +215,20 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
                 }`}
               >
                 {p.protected && p.alive && (
-                  <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9px] font-bold">
-                    <Shield className="w-2.5 h-2.5" />
+                  <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold">
+                    <Shield className="w-3 h-3" />
                     免疫
                   </span>
                 )}
                 {!p.alive && (
-                  <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-stone-200 text-stone-600 text-[9px] font-bold">
-                    <Skull className="w-2.5 h-2.5" />
+                  <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-stone-200 text-stone-600 text-[11px] font-bold">
+                    <Skull className="w-3 h-3" />
                     出局
                   </span>
                 )}
 
                 <div className="relative">
-                  <GameAvatar id={p.avatar} className="w-10 h-10 sm:w-12 sm:h-12" />
+                  <GameAvatar id={p.avatar} className="w-11 h-11 sm:w-12 sm:h-12" />
                   {isTurn && aiBusy && (
                     <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center">
                       <Loader2 className="w-2.5 h-2.5 animate-spin" />
@@ -236,7 +236,7 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
                   )}
                 </div>
 
-                <div className="text-xs font-bold text-stone-900 truncate max-w-full">
+                <div className="text-xs sm:text-sm font-bold text-stone-900 truncate max-w-full">
                   {p.name}
                 </div>
 
@@ -245,7 +245,7 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
                   {Array.from({ length: state.targetHearts }).map((_, i) => (
                     <Heart
                       key={i}
-                      className={`w-3 h-3 ${
+                      className={`w-3.5 h-3.5 ${
                         i < p.hearts ? 'fill-rose-500 text-rose-500' : 'text-stone-200'
                       }`}
                     />
@@ -254,20 +254,20 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
 
                 {/* Revealed Card on Round End */}
                 {revealHand && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
                     底牌：{LL_CARDS[revealHand].name}({revealHand})
                   </span>
                 )}
 
                 {/* Discard History */}
-                <div className="flex flex-wrap justify-center gap-0.5 mt-0.5">
+                <div className="flex flex-wrap justify-center gap-1 mt-0.5">
                   {p.discards.length === 0 ? (
-                    <span className="text-[9px] text-stone-300">暂无弃牌</span>
+                    <span className="text-[11px] text-stone-300">暂无弃牌</span>
                   ) : (
                     p.discards.map((d, i) => (
                       <span
                         key={i}
-                        className="px-1 py-0.5 rounded bg-stone-100 border border-stone-200 text-[9px] font-bold text-stone-600"
+                        className="px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200 text-[11px] font-bold text-stone-600"
                         title={LL_CARDS[d].name}
                       >
                         {d}{LL_CARDS[d].name.slice(0, 1)}
@@ -282,7 +282,7 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
 
         {/* Center Narrative / Secret Peek Banner */}
         <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-rose-50/35 px-4 py-3 text-center overflow-y-auto">
-          <div className="text-xs sm:text-sm font-bold text-stone-800 max-w-xl leading-relaxed">
+          <div className="text-sm font-bold text-stone-800 max-w-xl leading-relaxed">
             {state.lastAction}
           </div>
           {state.peekInfo && (
@@ -299,18 +299,18 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
                 <button
                   type="button"
                   onClick={() => resetMatch()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 shadow-sm"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-xl bg-rose-600 text-white text-sm sm:text-xs font-semibold hover:bg-rose-700 shadow-sm"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   开启新一局情书
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={nextRound}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-semibold hover:bg-stone-800 shadow-sm"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-xl bg-stone-900 text-white text-sm sm:text-xs font-semibold hover:bg-stone-800 shadow-sm"
                 >
-                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <Play className="w-4 h-4 sm:w-3.5 sm:h-3.5 fill-current" />
                   进入第 {state.round + 1} 轮
                 </button>
               )}
@@ -319,16 +319,16 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
 
           {/* Target & Guard Guess Inline Selector when human selects a card */}
           {isHumanTurn && selectedCardIdx !== null && (
-            <div className="w-full max-w-lg bg-white border border-rose-200 rounded-2xl p-2.5 shadow-sm space-y-2">
+            <div className="w-full max-w-lg bg-white border border-rose-200 rounded-2xl p-3 shadow-sm space-y-2.5">
               {needsTarget && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 text-sm sm:text-xs">
                   <span className="text-stone-500 font-semibold">选择目标：</span>
                   {validTargets.map((tid) => (
                     <button
                       key={tid}
                       type="button"
                       onClick={() => setSelectedTarget(tid)}
-                      className={`px-2.5 py-1 rounded-lg font-semibold border ${
+                      className={`px-3 py-1.5 sm:py-1 rounded-lg font-semibold border ${
                         selectedTarget === tid
                           ? 'bg-rose-600 text-white border-rose-600'
                           : 'bg-stone-50 text-stone-700 border-stone-200'
@@ -341,14 +341,14 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
               )}
 
               {needsGuardGuess && (
-                <div className="flex flex-wrap items-center justify-center gap-1 text-xs">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs">
                   <span className="text-stone-500 font-semibold mr-1">猜对方牌：</span>
                   {([2, 3, 4, 5, 6, 7, 8] as LLCardValue[]).map((v) => (
                     <button
                       key={v}
                       type="button"
                       onClick={() => setGuardGuess(v)}
-                      className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                      className={`px-2.5 py-1.5 sm:py-0.5 rounded-lg text-xs sm:text-[11px] font-bold border ${
                         guardGuess === v
                           ? 'bg-indigo-600 text-white border-indigo-600'
                           : 'bg-white text-stone-700 border-stone-200'
@@ -364,14 +364,14 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
                 <button
                   type="button"
                   onClick={handleConfirmPlay}
-                  className="px-4 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 shadow-sm"
+                  className="px-4 py-2 sm:py-1.5 rounded-xl bg-rose-600 text-white text-sm sm:text-xs font-bold hover:bg-rose-700 shadow-sm"
                 >
                   确认打出【{activeCard ? LL_CARDS[activeCard].name : ''}】
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedCardIdx(null)}
-                  className="px-3 py-1.5 rounded-xl bg-stone-100 text-stone-600 text-xs font-semibold hover:bg-stone-200"
+                  className="px-3.5 py-2 sm:py-1.5 rounded-xl bg-stone-100 text-stone-600 text-sm sm:text-xs font-semibold hover:bg-stone-200"
                 >
                   取消
                 </button>
@@ -437,16 +437,16 @@ export const LoveLetterGame: React.FC<LoveLetterGameProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-sm sm:text-base font-black">{def.name}</span>
-                    <span className="w-6 h-6 rounded-full bg-white/90 text-stone-900 font-black text-xs flex items-center justify-center shadow-sm">
+                    <span className="text-base font-black">{def.name}</span>
+                    <span className="w-7 h-7 sm:w-6 sm:h-6 rounded-full bg-white/90 text-stone-900 font-black text-sm sm:text-xs flex items-center justify-center shadow-sm">
                       {def.value}
                     </span>
                   </div>
-                  <p className="text-[10px] sm:text-[11px] opacity-85 mt-1 leading-snug">
+                  <p className="text-xs sm:text-[11px] opacity-85 mt-1 leading-snug">
                     {def.shortDesc}
                   </p>
                   {lockedByCountess && (
-                    <span className="inline-block mt-1 text-[9px] font-bold text-rose-700">
+                    <span className="inline-block mt-1 text-[11px] font-bold text-rose-700">
                       必须先打出伯爵夫人
                     </span>
                   )}

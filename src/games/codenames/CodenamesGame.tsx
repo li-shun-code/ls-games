@@ -211,7 +211,7 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
   const canHumanClue = state.turn === 'red' && state.phase === 'clue' && humanRole === 'spymaster' && !aiBusy;
 
   return (
-    <div className="relative h-full w-full bg-white flex flex-col items-center justify-center overflow-hidden px-2 sm:px-4 pt-11 pb-2 sm:py-3">
+    <div className="relative h-full w-full bg-white flex flex-col items-center justify-center overflow-hidden px-1.5 sm:px-4 pt-12 pb-2 sm:py-3">
       <div className="w-full max-w-4xl h-full max-h-[820px] flex flex-col justify-between gap-2 min-h-0">
         {/* Top Scoreboard & Teams Header */}
         <div className="shrink-0 flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-2xl px-3 py-1.5 sm:py-2">
@@ -283,7 +283,7 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
         </div>
 
         {/* Mobile Clue / Status Strip */}
-        <div className="shrink-0 flex sm:hidden items-center justify-between gap-2 px-2 py-1 rounded-xl bg-stone-50 border border-stone-200 text-xs">
+        <div className="shrink-0 flex sm:hidden items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-sm">
           {state.currentClue ? (
             <div className="flex items-center gap-1.5 font-bold text-stone-900">
               <span>暗号：{state.currentClue.word}</span>
@@ -331,7 +331,7 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
                 type="button"
                 disabled={!canHumanGuess || card.revealed}
                 onClick={() => handleHumanCardClick(card.id)}
-                className={`relative rounded-xl sm:rounded-2xl border-2 font-bold text-xs sm:text-base flex flex-col items-center justify-center p-1 transition-all select-none ${styleClass} ${
+                className={`relative rounded-xl sm:rounded-2xl border-2 font-bold text-[13px] sm:text-base flex flex-col items-center justify-center p-1 transition-all select-none ${styleClass} ${
                   canHumanGuess && !card.revealed
                     ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md active:scale-95'
                     : 'cursor-default'
@@ -339,7 +339,7 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
               >
                 <span className="leading-tight text-center break-all">{card.word}</span>
                 {card.revealed && (
-                  <span className="text-[9px] sm:text-[10px] opacity-85 mt-0.5 font-medium">
+                  <span className="text-[10px] opacity-85 mt-0.5 font-medium">
                     {card.team === 'red'
                       ? '红特工'
                       : card.team === 'blue'
@@ -350,7 +350,7 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
                   </span>
                 )}
                 {!card.revealed && showKeyColors && card.team === 'assassin' && (
-                  <span className="text-[9px] text-amber-400 mt-0.5">杀手</span>
+                  <span className="text-[10px] text-amber-400 mt-0.5">杀手</span>
                 )}
               </button>
             );
@@ -381,12 +381,12 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
                 onChange={(e) => setClueWord(e.target.value)}
                 placeholder="输入一个中文暗号词（如：海洋）"
                 maxLength={8}
-                className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-stone-300 bg-white text-xs sm:text-sm focus:outline-none focus:border-rose-500"
+                className="flex-1 min-w-0 px-3 py-2 sm:py-1.5 rounded-xl border border-stone-300 bg-white text-base sm:text-sm focus:outline-none focus:border-rose-500"
               />
               <select
                 value={clueCount}
                 onChange={(e) => setClueCount(Number(e.target.value))}
-                className="px-2.5 py-1.5 rounded-xl border border-stone-300 bg-white text-xs font-bold text-stone-800"
+                className="px-2.5 py-2 sm:py-1.5 rounded-xl border border-stone-300 bg-white text-sm sm:text-xs font-bold text-stone-800"
               >
                 {[1, 2, 3, 4].map((n) => (
                   <option key={n} value={n}>
@@ -397,15 +397,15 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
               <button
                 type="submit"
                 disabled={!clueWord.trim()}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-40"
+                className="inline-flex items-center gap-1 px-4 py-2 sm:py-1.5 rounded-xl bg-rose-600 text-white text-sm sm:text-xs font-semibold hover:bg-rose-700 disabled:opacity-40 shrink-0"
               >
-                <Send className="w-3.5 h-3.5" />
-                发送暗号
+                <Send className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                发送
               </button>
             </form>
           ) : (
             <div className="w-full flex items-center justify-between gap-2">
-              <div className="text-xs text-stone-600 truncate">
+              <div className="text-sm sm:text-xs text-stone-600 truncate">
                 {canHumanGuess
                   ? `点击上方词语卡片进行推理（本轮还可猜 ${state.guessesLeft} 次）`
                   : statusMsg}
@@ -418,9 +418,9 @@ export const CodenamesGame: React.FC<CodenamesGameProps> = ({
                     setStatusMsg('红方主动结束本轮猜词，轮到蓝方');
                     setState((prev) => endGuessTurn(prev));
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-900 text-white text-xs font-semibold hover:bg-stone-800 shrink-0"
+                  className="inline-flex items-center gap-1 px-4 py-2 sm:py-1.5 rounded-xl bg-stone-900 text-white text-sm sm:text-xs font-semibold hover:bg-stone-800 shrink-0"
                 >
-                  <SkipForward className="w-3.5 h-3.5" />
+                  <SkipForward className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   结束猜词
                 </button>
               )}

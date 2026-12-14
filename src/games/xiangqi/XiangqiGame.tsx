@@ -399,11 +399,11 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
     humanSide === 'r' ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1, 0];
 
   // Exact single-screen board sizing preserving 9:10 aspect ratio
-  const boardHeightExpr = 'min(calc(100dvh - 148px), calc((100vw - 16px) * 10 / 9), 720px)';
-  const boardWidthExpr = 'min(calc((100dvh - 148px) * 9 / 10), calc(100vw - 16px), 648px)';
+  const boardHeightExpr = 'min(calc(100dvh - 148px), calc((100vw - 8px) * 10 / 9), 720px)';
+  const boardWidthExpr = 'min(calc((100dvh - 148px) * 9 / 10), calc(100vw - 8px), 648px)';
 
   return (
-    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-2 sm:px-3 pt-11 pb-2 sm:py-2 bg-white">
+    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-1 sm:px-3 pt-12 pb-2 sm:py-2 bg-white">
       {/* Centered Xiangqi Column */}
       <div className="flex flex-col items-center gap-1.5 sm:gap-2" style={{ width: boardWidthExpr }}>
         {/* Compact Top HUD */}
@@ -521,7 +521,7 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
         {/* Centered 10x9 Traditional Board */}
         <div
           style={{ width: boardWidthExpr, height: boardHeightExpr }}
-          className="xiangqi-board-bg rounded-2xl p-2.5 sm:p-4 relative select-none border-4 border-amber-900/35 shrink-0"
+          className="xiangqi-board-bg rounded-xl sm:rounded-2xl p-1 sm:p-4 relative select-none border-2 sm:border-4 border-amber-900/35 shrink-0"
         >
           <div className="w-full h-full relative">
             <svg viewBox="0 0 9 10" className="w-full h-full block pointer-events-none">
@@ -646,7 +646,7 @@ export const XiangqiGame: React.FC<XiangqiGameProps> = ({
 
                       {piece && (
                         <div
-                          className={`w-[88%] h-[88%] rounded-full flex items-center justify-center font-serif font-bold text-sm sm:text-xl select-none transition-all duration-150 relative ${
+                          className={`w-[92%] h-[92%] rounded-full flex items-center justify-center font-serif font-bold text-base sm:text-xl select-none transition-all duration-150 relative ${
                             piece.side === 'r'
                               ? 'text-red-700 bg-gradient-to-br from-[#fffaf0] via-[#f7e5c3] to-[#dfc08d] border-2 border-red-800/80'
                               : 'text-stone-900 bg-gradient-to-br from-[#faf8f4] via-[#ebe2d2] to-[#d2c1a3] border-2 border-stone-800/85'

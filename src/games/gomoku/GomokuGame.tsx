@@ -261,16 +261,16 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
       : evaluateGomokuAdvantage(board, humanStone);
 
   const boardSizeStyle = {
-    width: 'min(calc(100dvh - 144px), calc(100vw - 16px), 680px)',
-    height: 'min(calc(100dvh - 144px), calc(100vw - 16px), 680px)',
+    width: 'min(calc(100dvh - 140px), calc(100vw - 8px), 680px)',
+    height: 'min(calc(100dvh - 140px), calc(100vw - 8px), 680px)',
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-2 sm:px-3 pt-11 pb-2 sm:py-2 bg-white">
+    <div className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center px-1 sm:px-3 pt-12 pb-2 sm:py-2 bg-white">
       {/* Centered Game Column */}
       <div
         className="flex flex-col items-center gap-1.5 sm:gap-2"
-        style={{ width: 'min(calc(100dvh - 144px), calc(100vw - 16px), 680px)' }}
+        style={{ width: 'min(calc(100dvh - 140px), calc(100vw - 8px), 680px)' }}
       >
         {/* Compact Top HUD */}
         <div className="w-full rounded-xl bg-white border border-stone-200 px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-sm space-y-1.5">
@@ -362,7 +362,7 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
         {/* Centered 15x15 Wooden Board */}
         <div
           style={boardSizeStyle}
-          className="wood-board rounded-2xl p-3 sm:p-5 relative select-none border-4 border-amber-900/35 shrink-0"
+          className="wood-board rounded-xl sm:rounded-2xl p-1.5 sm:p-5 relative select-none border-2 sm:border-4 border-amber-900/35 shrink-0"
         >
           <div className="w-full h-full relative">
             <svg viewBox="0 0 15 15" className="w-full h-full block pointer-events-none">

@@ -17,6 +17,7 @@ import { AvatarId, GameAvatar, GameCoverArt } from './GameAvatars';
 
 export type GameId =
   | 'lobby'
+  | 'xiuxian'
   | 'xiangqi'
   | 'gomoku'
   | 'werewolf'
@@ -27,7 +28,7 @@ export type GameId =
   | 'rummikub'
   | 'loveletter';
 
-type CategoryFilter = 'all' | 'chess' | 'cards' | 'strategy' | 'deduction';
+type CategoryFilter = 'all' | 'rpg' | 'chess' | 'cards' | 'strategy' | 'deduction';
 
 interface LobbyProps {
   llmConfig: LLMConfig;
@@ -52,6 +53,19 @@ interface GameRoomMeta {
 }
 
 const GAME_ROOMS: GameRoomMeta[] = [
+  {
+    id: 'xiuxian',
+    category: 'rpg',
+    title: '青冥仙途 · AI修仙',
+    tagline: '六章宏大剧情 · 12位角色自由AI对话 · 结道侣双修 & 浏览器记忆存档',
+    playersLabel: '单人沉浸式RPG',
+    modeTag: '剧情修仙',
+    hot: true,
+    isNew: true,
+    avatars: ['xiuxian_sword', 'xiuxian_fox', 'royal_princess'],
+    accentBorder: 'hover:border-rose-300',
+    btnColor: 'bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-700 hover:to-rose-700 text-white',
+  },
   {
     id: 'xiangqi',
     category: 'chess',
@@ -191,6 +205,7 @@ export const Lobby: React.FC<LobbyProps> = ({
 
   const categoryCounts: Record<CategoryFilter, number> = {
     all: GAME_ROOMS.length,
+    rpg: GAME_ROOMS.filter((r) => r.category === 'rpg').length,
     chess: GAME_ROOMS.filter((r) => r.category === 'chess').length,
     cards: GAME_ROOMS.filter((r) => r.category === 'cards').length,
     strategy: GAME_ROOMS.filter((r) => r.category === 'strategy').length,
@@ -297,6 +312,7 @@ export const Lobby: React.FC<LobbyProps> = ({
           {(
             [
               { id: 'all', label: `全部游戏 (${categoryCounts.all})` },
+              { id: 'rpg', label: `剧情修仙 (${categoryCounts.rpg})` },
               { id: 'chess', label: `棋类博弈 (${categoryCounts.chess})` },
               { id: 'cards', label: `扑克牌局 (${categoryCounts.cards})` },
               { id: 'strategy', label: `策略桌游 (${categoryCounts.strategy})` },
@@ -307,7 +323,7 @@ export const Lobby: React.FC<LobbyProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setCategory(tab.id)}
-              className={`shrink-0 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+              className={`shrink-0 px-3.5 py-2 sm:py-1.5 rounded-xl text-sm sm:text-xs font-semibold transition-all ${
                 category === tab.id
                   ? 'bg-stone-900 text-white shadow-sm'
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-50'
@@ -319,13 +335,13 @@ export const Lobby: React.FC<LobbyProps> = ({
         </div>
 
         <div className="relative w-full sm:w-56 shrink-0">
-          <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="搜索游戏名称或玩法..."
-            className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 bg-white text-xs text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-stone-400 shadow-sm"
+            className="w-full pl-9 sm:pl-8 pr-3 py-2.5 sm:py-2 rounded-xl border border-stone-200 bg-white text-base sm:text-xs text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-stone-400 shadow-sm"
           />
         </div>
       </div>
@@ -409,15 +425,15 @@ export const Lobby: React.FC<LobbyProps> = ({
                         {room.playersLabel}
                       </span>
                     </div>
-                    <p className="text-xs text-stone-500 leading-relaxed">{room.tagline}</p>
+                    <p className="text-sm sm:text-xs text-stone-500 leading-relaxed">{room.tagline}</p>
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-100">
-                    <div className="text-[11px] text-stone-400">
+                    <div className="text-xs sm:text-[11px] text-stone-400">
                       {played > 0 ? `${rec.wins}胜 ${rec.losses}负` : '尚未开局'}
                     </div>
                     <span
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm transition-colors ${room.btnColor}`}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2.5 sm:px-3.5 sm:py-2 rounded-xl text-sm sm:text-xs font-semibold shadow-sm transition-colors ${room.btnColor}`}
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
                       进入房间

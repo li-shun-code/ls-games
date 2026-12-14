@@ -449,7 +449,7 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
   const isHumanAssassinating = state.phase === 'assassinate' && human.role === 'assassin';
 
   return (
-    <div className="relative h-full w-full bg-white flex flex-col items-center justify-center overflow-hidden px-2 sm:px-4 pt-11 pb-2 sm:py-3">
+    <div className="relative h-full w-full bg-white flex flex-col items-center justify-center overflow-hidden px-1.5 sm:px-4 pt-12 pb-2 sm:py-3">
       <div className="w-full max-w-5xl h-full max-h-[820px] flex flex-col justify-between gap-2 min-h-0">
         {/* Top Bar: Role Pill + 5 Quest Circles + Settings */}
         <div className="shrink-0 flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-2xl px-3 py-1.5 sm:py-2">
@@ -582,27 +582,27 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
                     } ${clickable ? 'cursor-pointer hover:-translate-y-0.5 shadow-sm' : 'cursor-default'}`}
                   >
                     {isLeader && (
-                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-bold">
+                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] sm:text-[9px] font-bold">
                         队长
                       </span>
                     )}
                     {(inProposed || inSelected) && (
-                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[9px] font-bold">
+                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[11px] sm:text-[9px] font-bold">
                         出征
                       </span>
                     )}
 
                     <GameAvatar
                       id={revealRole ? AVALON_ROLE_META[p.role].avatar : p.seatAvatar}
-                      className="w-12 h-12 sm:w-14 sm:h-14"
+                      className="w-13 h-13 sm:w-14 sm:h-14"
                     />
-                    <div className="font-bold text-xs sm:text-sm text-stone-900">
+                    <div className="font-bold text-sm text-stone-900">
                       {p.id + 1}号 · {p.name}
                     </div>
 
                     {revealRole ? (
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        className={`px-2 py-0.5 rounded-full text-[11px] sm:text-[10px] font-bold ${
                           p.faction === 'good'
                             ? 'bg-sky-100 text-sky-700'
                             : 'bg-rose-100 text-rose-700'
@@ -611,11 +611,11 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
                         {AVALON_ROLE_META[p.role].name}
                       </span>
                     ) : knownBadge ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] sm:text-[10px] font-bold bg-purple-100 text-purple-700">
                         {knownBadge}
                       </span>
                     ) : (
-                      <span className="text-[10px] text-stone-400">身份未知</span>
+                      <span className="text-[11px] sm:text-[10px] text-stone-400">身份未知</span>
                     )}
 
                     {voteVal !== undefined && state.phase !== 'propose' && (
@@ -647,7 +647,7 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
               {state.logs.map((log) => (
                 <div
                   key={log.id}
-                  className={`rounded-xl px-2.5 py-2 text-xs leading-relaxed border ${
+                  className={`rounded-xl px-2.5 py-2 text-sm sm:text-xs leading-relaxed border ${
                     log.kind === 'quest'
                       ? 'bg-amber-50 border-amber-200 text-amber-900 font-semibold'
                       : log.kind === 'speech'
@@ -672,21 +672,21 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
         <div className="shrink-0 bg-stone-50 border border-stone-200 rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
           {state.phase === 'gameover' ? (
             <div className="w-full flex items-center justify-between gap-2">
-              <span className="text-xs sm:text-sm font-bold text-stone-900">
+              <span className="text-sm font-bold text-stone-900">
                 {state.winner === human.faction ? '🎉 阵营胜利！' : '惜败！'} {state.winReason}
               </span>
               <button
                 type="button"
                 onClick={() => resetGame()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 text-white text-xs font-semibold hover:bg-stone-800 shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-2 sm:px-3.5 sm:py-1.5 rounded-xl bg-stone-900 text-white text-sm sm:text-xs font-semibold hover:bg-stone-800 shrink-0"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 再来一局
               </button>
             </div>
           ) : isHumanProposing ? (
             <div className="w-full flex items-center justify-between gap-2">
-              <span className="text-xs text-stone-700 font-medium">
+              <span className="text-sm sm:text-xs text-stone-700 font-medium">
                 你是本轮队长！请点击上方骑士卡片选择 <strong>{questSize}</strong> 人出征（已选{' '}
                 {selectedTeam.length}/{questSize}）
               </span>
@@ -694,14 +694,14 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
                 type="button"
                 disabled={selectedTeam.length !== questSize}
                 onClick={handleHumanSubmitTeam}
-                className="px-3.5 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-40 shrink-0"
+                className="px-4 py-2 sm:px-3.5 sm:py-1.5 rounded-xl bg-amber-600 text-white text-sm sm:text-xs font-semibold hover:bg-amber-700 disabled:opacity-40 shrink-0"
               >
                 确认提名
               </button>
             </div>
           ) : state.phase === 'vote' ? (
-            <div className="w-full flex items-center justify-between gap-2">
-              <span className="text-xs text-stone-700 font-medium">
+            <div className="w-full flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm sm:text-xs text-stone-700 font-medium">
                 提议队伍：
                 <strong>
                   {state.proposedTeam.map((id) => state.players[id].name).join('、')}
@@ -712,42 +712,42 @@ export const AvalonGame: React.FC<AvalonGameProps> = ({
                 <button
                   type="button"
                   onClick={() => handleHumanVote(true)}
-                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                  className="inline-flex items-center gap-1 px-4 py-2 sm:px-3.5 sm:py-1.5 rounded-xl bg-emerald-600 text-white text-sm sm:text-xs font-semibold hover:bg-emerald-700"
                 >
-                  <ThumbsUp className="w-3.5 h-3.5" />
+                  <ThumbsUp className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   赞成出征
                 </button>
                 <button
                   type="button"
                   onClick={() => handleHumanVote(false)}
-                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
+                  className="inline-flex items-center gap-1 px-4 py-2 sm:px-3.5 sm:py-1.5 rounded-xl bg-rose-600 text-white text-sm sm:text-xs font-semibold hover:bg-rose-700"
                 >
-                  <ThumbsDown className="w-3.5 h-3.5" />
+                  <ThumbsDown className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   反对否决
                 </button>
               </div>
             </div>
           ) : state.phase === 'quest' && state.proposedTeam.includes(0) ? (
-            <div className="w-full flex items-center justify-between gap-2">
-              <span className="text-xs text-stone-700 font-medium">
+            <div className="w-full flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm sm:text-xs text-stone-700 font-medium">
                 你已加入出征队伍，请秘密投出你的任务牌：
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleHumanQuestAction(true)}
-                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700"
+                  className="inline-flex items-center gap-1 px-4 py-2 sm:px-3.5 sm:py-1.5 rounded-xl bg-sky-600 text-white text-sm sm:text-xs font-semibold hover:bg-sky-700"
                 >
-                  <Shield className="w-3.5 h-3.5" />
+                  <Shield className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   任务成功
                 </button>
                 {human.faction === 'evil' && (
                   <button
                     type="button"
                     onClick={() => handleHumanQuestAction(false)}
-                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
+                    className="inline-flex items-center gap-1 px-4 py-2 sm:px-3.5 sm:py-1.5 rounded-xl bg-rose-600 text-white text-sm sm:text-xs font-semibold hover:bg-rose-700"
                   >
-                    <Sword className="w-3.5 h-3.5" />
+                    <Sword className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     破坏任务
                   </button>
                 )}

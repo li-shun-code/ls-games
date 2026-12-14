@@ -26,6 +26,8 @@ export type AvatarId =
   | 'royal_guard'
   | 'royal_princess'
   | 'royal_noble'
+  | 'xiuxian_sword'
+  | 'xiuxian_fox'
   | 'seat_1'
   | 'seat_2'
   | 'seat_3'
@@ -504,6 +506,36 @@ export const GameAvatar: React.FC<GameAvatarProps> = ({ id, className = 'w-10 h-
         </svg>
       );
 
+    case 'xiuxian_sword':
+      return (
+        <svg viewBox="0 0 64 64" className={`${className} rounded-full shrink-0`} aria-hidden="true">
+          <circle cx="32" cy="32" r="32" fill="#E0F2FE" />
+          <path d="M11 64 C13 48 22 44 32 44 C42 44 51 48 53 64 Z" fill="#0369A1" />
+          <path d="M24 45 L32 57 L40 45" stroke="#BAE6FD" strokeWidth="2.2" fill="none" />
+          <circle cx="32" cy="30" r="12.5" fill="#FFF0E5" />
+          <path d="M17 30 C17 15 24 12 32 12 C40 12 47 15 47 30 L45 43 L40 35 C38 23 35 20 32 20 C29 20 26 23 24 35 L19 43 Z" fill="#0F172A" />
+          <circle cx="32" cy="15" r="3" fill="#38BDF8" />
+          <circle cx="27.5" cy="30.5" r="1.7" fill="#0F172A" />
+          <circle cx="36.5" cy="30.5" r="1.7" fill="#0F172A" />
+          <path d="M29 36.5 Q32 38 35 36.5" stroke="#9F1239" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+        </svg>
+      );
+
+    case 'xiuxian_fox':
+      return (
+        <svg viewBox="0 0 64 64" className={`${className} rounded-full shrink-0`} aria-hidden="true">
+          <circle cx="32" cy="32" r="32" fill="#FCE7F3" />
+          <polygon points="18,22 22,9 29,18" fill="#F8FAFC" stroke="#F472B6" strokeWidth="1.5" />
+          <polygon points="46,22 42,9 35,18" fill="#F8FAFC" stroke="#F472B6" strokeWidth="1.5" />
+          <path d="M11 64 C13 48 22 44 32 44 C42 44 51 48 53 64 Z" fill="#BE185D" />
+          <circle cx="32" cy="30" r="12.5" fill="#FFF1E8" />
+          <path d="M18 30 C18 16 24 13 32 13 C40 13 46 16 46 30 L44 42 L39 34 C37 23 35 21 32 21 C29 21 27 23 25 34 L20 42 Z" fill="#F1F5F9" />
+          <circle cx="27.5" cy="30.5" r="1.8" fill="#DB2777" />
+          <circle cx="36.5" cy="30.5" r="1.8" fill="#DB2777" />
+          <path d="M28.5 36.5 Q32 39 35.5 36.5" stroke="#BE185D" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+        </svg>
+      );
+
     case 'role_villager':
     default:
       return (
@@ -532,9 +564,36 @@ export const GameCoverArt: React.FC<{
     | 'codenames'
     | 'avalon'
     | 'rummikub'
-    | 'loveletter';
+    | 'loveletter'
+    | 'xiuxian';
   className?: string;
 }> = ({ game, className = 'w-full h-36' }) => {
+  if (game === 'xiuxian') {
+    return (
+      <svg viewBox="0 0 320 140" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="cov-xx" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#0F172A" />
+            <stop offset="55%" stopColor="#312E81" />
+            <stop offset="100%" stopColor="#881337" />
+          </linearGradient>
+        </defs>
+        <rect width="320" height="140" fill="url(#cov-xx)" />
+        <circle cx="244" cy="42" r="26" fill="#FEF08A" opacity="0.9" />
+        <path d="M0 140 L72 78 L138 118 L210 66 L320 140 Z" fill="#1E1B4B" opacity="0.85" />
+        <path d="M30 140 L110 92 L180 124 L268 88 L320 140 Z" fill="#0F172A" opacity="0.7" />
+        <g transform="translate(160, 70) rotate(-32)">
+          <rect x="-3" y="-42" width="6" height="64" rx="3" fill="#E0F2FE" />
+          <rect x="-14" y="16" width="28" height="5" rx="2" fill="#F59E0B" />
+          <rect x="-2.5" y="21" width="5" height="14" rx="2" fill="#B45309" />
+        </g>
+        <circle cx="160" cy="70" r="42" fill="none" stroke="#FDE68A" strokeWidth="1.5" strokeDasharray="5 4" opacity="0.65" />
+        <text x="160" y="126" textAnchor="middle" fill="#FDE68A" fontSize="13" fontFamily="serif" fontWeight="bold" letterSpacing="4">
+          青冥仙途 · 问情问道
+        </text>
+      </svg>
+    );
+  }
   if (game === 'xiangqi') {
     return (
       <svg viewBox="0 0 320 140" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">

@@ -14,6 +14,7 @@ export interface PlatformStats {
   avalon: GameRecord;
   rummikub: GameRecord;
   loveletter: GameRecord;
+  xiuxian: GameRecord;
 }
 
 const STATS_KEY = 'yijing_web_games_stats_v1';
@@ -31,6 +32,7 @@ function makeEmptyStats(): PlatformStats {
     avalon: { ...EMPTY_RECORD },
     rummikub: { ...EMPTY_RECORD },
     loveletter: { ...EMPTY_RECORD },
+    xiuxian: { ...EMPTY_RECORD },
   };
 }
 
