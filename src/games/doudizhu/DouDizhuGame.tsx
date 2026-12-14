@@ -31,6 +31,7 @@ import {
 } from './engine';
 import {
   DouDizhuDifficulty,
+  DouDizhuHistoryEntry,
   SeatIndex,
   computeDouDizhuPlay,
   computeProgramBid,
@@ -169,11 +170,13 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
   const [hintIndex, setHintIndex] = useState<number>(0);
   const [multiplier, setMultiplier] = useState<number>(1);
   const [winnerSeat, setWinnerSeat] = useState<SeatIndex | null>(null);
+  const [playedCards, setPlayedCards] = useState<Card[]>([]);
+  const [playHistory, setPlayHistory] = useState<DouDizhuHistoryEntry[]>([]);
 
   // Config & UI state (drawer hidden by default)
   const [showConfig, setShowConfig] = useState(false);
   const [useLLM, setUseLLM] = useState<boolean>(() => isLLMReady(llmConfig));
-  const [difficulty, setDifficulty] = useState<DouDizhuDifficulty>('medium');
+  const [difficulty, setDifficulty] = useState<DouDizhuDifficulty>('hard');
   const [thinking, setThinking] = useState<boolean>(false);
   const [warning, setWarning] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string>('新局开始，请叫分抢地主');
@@ -200,6 +203,8 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
     setHintIndex(0);
     setMultiplier(1);
     setWinnerSeat(null);
+    setPlayedCards([]);
+    setPlayHistory([]);
     setThinking(false);
     setWarning(null);
     setStatusBanner(
@@ -295,6 +300,7 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
       sound.playStoneClick(-90);
       playPresetVoice('ddz_pass');
       const nextPass = passCount + 1;
+      setPlayHistory((prev) => [...prev, { seat, type: 'pass' }]);
       setSeatActions((prev) => ({
         ...prev,
         [seat]: { type: 'pass', reason, byLLM },
@@ -369,6 +375,8 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
     }
 
     setHands(nextHands);
+    setPlayedCards((prev) => [...prev, ...combo.cards]);
+    setPlayHistory((prev) => [...prev, { seat, type: 'play', combo }]);
     setLastPlay({ seat, combo });
     setPassCount(0);
     setSeatActions((prev) => ({
@@ -456,6 +464,9 @@ export const DouDizhuGame: React.FC<DouDizhuGameProps> = ({
               hand: hands[currentTurn],
               cardCounts: [hands[0].length, hands[1].length, hands[2].length],
               lastPlay,
+              bottomCards,
+              playedCards,
+              history: playHistory,
             },
             difficulty,
             useLLM && llmReady,

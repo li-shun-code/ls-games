@@ -36,6 +36,8 @@ import {
   getModeRoles,
 } from './types';
 import {
+  NightActionRecord,
+  VoteRoundRecord,
   WerewolfAIContext,
   decideVote,
   decideWolfTarget,
@@ -127,6 +129,10 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
   const [seerChecks, setSeerChecks] = useState<SeerCheck[]>([]);
   const [witchAntidote, setWitchAntidote] = useState(true);
   const [witchPoison, setWitchPoison] = useState(true);
+  const [witchSavedHistory, setWitchSavedHistory] = useState<NightActionRecord[]>([]);
+  const [witchPoisonHistory, setWitchPoisonHistory] = useState<NightActionRecord[]>([]);
+  const [wolfKillHistory, setWolfKillHistory] = useState<NightActionRecord[]>([]);
+  const [voteHistory, setVoteHistory] = useState<VoteRoundRecord[]>([]);
   const [suspicion, setSuspicion] = useState<Record<number, number>>({});
   const [lastNightDead, setLastNightDead] = useState<number[]>([]);
 
@@ -207,10 +213,29 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       seerChecks,
       witchAntidoteAvailable: witchAntidote,
       witchPoisonAvailable: witchPoison,
+      witchSavedHistory,
+      witchPoisonHistory,
+      wolfKillHistory,
+      voteHistory,
+      speakOrder: speakQueue,
       suspicion,
       lastNightDeadSeats: lastNightDead,
     }),
-    [day, players, logs, seerChecks, witchAntidote, witchPoison, suspicion, lastNightDead]
+    [
+      day,
+      players,
+      logs,
+      seerChecks,
+      witchAntidote,
+      witchPoison,
+      witchSavedHistory,
+      witchPoisonHistory,
+      wolfKillHistory,
+      voteHistory,
+      speakQueue,
+      suspicion,
+      lastNightDead,
+    ]
   );
   const buildAIContextRef = useRef(buildAIContext);
   buildAIContextRef.current = buildAIContext;
@@ -284,6 +309,10 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     setSeerChecks([]);
     setWitchAntidote(true);
     setWitchPoison(true);
+    setWitchSavedHistory([]);
+    setWitchPoisonHistory([]);
+    setWolfKillHistory([]);
+    setVoteHistory([]);
     setSuspicion(initSuspicion);
     setLastNightDead([]);
     setVotes({});
@@ -406,6 +435,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       );
       if (cancelled || runIdRef.current !== currentRun) return;
 
+      setWolfKillHistory((prev) => [...prev, { day, targetSeat: decision.targetSeat }]);
       setNightState((prev) => ({ ...prev, wolfTarget: decision.targetSeat }));
       setBusy(false);
       setPhase('night_seer');
@@ -460,8 +490,14 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
         witchSaved: action.save,
         witchPoisonTarget: action.poisonTarget,
       };
-      if (action.save) setWitchAntidote(false);
-      if (action.poisonTarget !== null) setWitchPoison(false);
+      if (action.save && nightState.wolfTarget !== null) {
+        setWitchAntidote(false);
+        setWitchSavedHistory((prev) => [...prev, { day, targetSeat: nightState.wolfTarget! }]);
+      }
+      if (action.poisonTarget !== null) {
+        setWitchPoison(false);
+        setWitchPoisonHistory((prev) => [...prev, { day, targetSeat: action.poisonTarget! }]);
+      }
       setNightState(finalNight);
       setBusy(false);
       resolveNightAndStartDay(finalNight, players, day);
@@ -759,6 +795,9 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       await waitForTTSIdle();
       if (runIdRef.current !== currentRun) return;
 
+      const exiledTarget = leaders.length === 1 && maxVotes > 0 ? leaders[0] : null;
+      setVoteHistory((prev) => [...prev, { day, votes: allVotes, exiledSeat: exiledTarget }]);
+
       if (leaders.length !== 1 || maxVotes === 0) {
         appendLog({
           day,
@@ -853,6 +892,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       speakerName: '狼人频道',
       content: `你与狼队友锁定了今晚袭击目标：${targetSeat}号(${targetPl?.name})。`,
     });
+    setWolfKillHistory((prev) => [...prev, { day, targetSeat }]);
     setNightState((prev) => ({ ...prev, wolfTarget: targetSeat }));
     setPhase('night_seer');
   };
@@ -882,6 +922,9 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
     };
     if (save) {
       setWitchAntidote(false);
+      if (nightState.wolfTarget !== null) {
+        setWitchSavedHistory((prev) => [...prev, { day, targetSeat: nightState.wolfTarget! }]);
+      }
       appendLog({
         day,
         channel: 'private',
@@ -890,6 +933,7 @@ export const WerewolfGame: React.FC<WerewolfGameProps> = ({
       });
     } else if (poisonTarget !== null) {
       setWitchPoison(false);
+      setWitchPoisonHistory((prev) => [...prev, { day, targetSeat: poisonTarget }]);
       appendLog({
         day,
         channel: 'private',
