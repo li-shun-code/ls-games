@@ -608,9 +608,19 @@ export const GameCoverArt: React.FC<{
     | 'loveletter'
     | 'xiuxian'
     | 'clawmachine'
-    | 'clashroyale';
+    | 'clashroyale'
+    | 'xiangqin';
   className?: string;
 }> = ({ game, className = 'w-full h-36' }) => {
+  if (game === 'xiangqin') {
+    return (
+      <img
+        src="./assets/games/xiangqin-simulator/cover.webp"
+        alt="相亲模拟器封面"
+        className={`${className} object-cover object-center`}
+      />
+    );
+  }
   if (game === 'clashroyale') {
     return (
       <svg viewBox="0 0 320 140" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">

@@ -17,6 +17,7 @@ export interface PlatformStats {
   xiuxian: GameRecord;
   clawmachine: GameRecord;
   clashroyale: GameRecord;
+  xiangqin: GameRecord;
 }
 
 const STATS_KEY = 'yijing_web_games_stats_v1';
@@ -37,6 +38,7 @@ function makeEmptyStats(): PlatformStats {
     xiuxian: { ...EMPTY_RECORD },
     clawmachine: { ...EMPTY_RECORD },
     clashroyale: { ...EMPTY_RECORD },
+    xiangqin: { ...EMPTY_RECORD },
   };
 }
 

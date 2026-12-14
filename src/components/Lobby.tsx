@@ -17,6 +17,7 @@ import { AvatarId, GameAvatar, GameCoverArt } from './GameAvatars';
 
 export type GameId =
   | 'lobby'
+  | 'xiangqin'
   | 'clashroyale'
   | 'clawmachine'
   | 'xiuxian'
@@ -55,6 +56,19 @@ interface GameRoomMeta {
 }
 
 const GAME_ROOMS: GameRoomMeta[] = [
+  {
+    id: 'xiangqin',
+    category: 'rpg',
+    title: '相亲模拟器 · 实景都市恋爱',
+    tagline: '4大男主 × 7位独立来源实景女主 · 单时间线6幕45节点分支回溯 · 微信红包/转账/借钱/美团外卖全闭环',
+    playersLabel: '单人沉浸互动剧',
+    modeTag: '剧情恋爱',
+    hot: true,
+    isNew: true,
+    avatars: ['royal_princess', 'xiuxian_fox', 'player'],
+    accentBorder: 'hover:border-sky-300',
+    btnColor: 'bg-sky-600 hover:bg-sky-700 text-white',
+  },
   {
     id: 'clashroyale',
     category: 'strategy',

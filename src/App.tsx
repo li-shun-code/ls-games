@@ -49,6 +49,7 @@ import { LoveLetterGame } from './games/loveletter/LoveLetterGame';
 import { XiuxianGame } from './games/xiuxian/XiuxianGame';
 import { ClawMachineGame } from './games/clawmachine/ClawMachineGame';
 import { ClashRoyaleGame } from './games/clashroyale/ClashRoyaleGame';
+import XiangqinGamePage from './games/xiangqin-simulator/XiangqinGamePage';
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<GameId>('lobby');
@@ -287,7 +288,7 @@ export default function App() {
       )}
 
       {/* Minimal Floating Exit & Sound Controls in Game Mode */}
-      {isPlayingGame && (
+      {isPlayingGame && activeGame !== 'xiangqin' && (
         <>
           <button
             type="button"
@@ -323,6 +324,13 @@ export default function App() {
             onSelectGame={setActiveGame}
             onOpenLLMConfig={() => setConfigOpen(true)}
             onResetStats={handleResetStats}
+          />
+        )}
+        {activeGame === 'xiangqin' && (
+          <XiangqinGamePage
+            llmConfig={llmConfig}
+            onOpenLLMConfig={() => setConfigOpen(true)}
+            onExit={handleExitGame}
           />
         )}
         {activeGame === 'clawmachine' && (
