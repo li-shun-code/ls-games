@@ -17,6 +17,7 @@ import { AvatarId, GameAvatar, GameCoverArt } from './GameAvatars';
 
 export type GameId =
   | 'lobby'
+  | 'clawmachine'
   | 'xiuxian'
   | 'xiangqi'
   | 'gomoku'
@@ -28,7 +29,7 @@ export type GameId =
   | 'rummikub'
   | 'loveletter';
 
-type CategoryFilter = 'all' | 'rpg' | 'chess' | 'cards' | 'strategy' | 'deduction';
+type CategoryFilter = 'all' | 'arcade' | 'rpg' | 'chess' | 'cards' | 'strategy' | 'deduction';
 
 interface LobbyProps {
   llmConfig: LLMConfig;
@@ -53,6 +54,19 @@ interface GameRoomMeta {
 }
 
 const GAME_ROOMS: GameRoomMeta[] = [
+  {
+    id: 'clawmachine',
+    category: 'arcade',
+    title: '星梦抓娃娃机 · 3D',
+    tagline: 'Three.js 3D实景机台 · 10款精美毛绒盲盒娃娃 · 多视角精准控爪 & 黄金强力保底',
+    playersLabel: '单人3D电玩',
+    modeTag: '休闲电玩',
+    hot: true,
+    isNew: true,
+    avatars: ['claw_bunny', 'claw_bear'],
+    accentBorder: 'hover:border-sky-300',
+    btnColor: 'bg-sky-600 hover:bg-sky-700 text-white',
+  },
   {
     id: 'xiuxian',
     category: 'rpg',
@@ -205,6 +219,7 @@ export const Lobby: React.FC<LobbyProps> = ({
 
   const categoryCounts: Record<CategoryFilter, number> = {
     all: GAME_ROOMS.length,
+    arcade: GAME_ROOMS.filter((r) => r.category === 'arcade').length,
     rpg: GAME_ROOMS.filter((r) => r.category === 'rpg').length,
     chess: GAME_ROOMS.filter((r) => r.category === 'chess').length,
     cards: GAME_ROOMS.filter((r) => r.category === 'cards').length,
@@ -312,6 +327,7 @@ export const Lobby: React.FC<LobbyProps> = ({
           {(
             [
               { id: 'all', label: `全部游戏 (${categoryCounts.all})` },
+              { id: 'arcade', label: `休闲电玩 (${categoryCounts.arcade})` },
               { id: 'rpg', label: `剧情修仙 (${categoryCounts.rpg})` },
               { id: 'chess', label: `棋类博弈 (${categoryCounts.chess})` },
               { id: 'cards', label: `扑克牌局 (${categoryCounts.cards})` },

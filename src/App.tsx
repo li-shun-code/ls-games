@@ -37,6 +37,7 @@ import { AvalonGame } from './games/avalon/AvalonGame';
 import { RummikubGame } from './games/rummikub/RummikubGame';
 import { LoveLetterGame } from './games/loveletter/LoveLetterGame';
 import { XiuxianGame } from './games/xiuxian/XiuxianGame';
+import { ClawMachineGame } from './games/clawmachine/ClawMachineGame';
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<GameId>('lobby');
@@ -200,6 +201,9 @@ export default function App() {
             onOpenLLMConfig={() => setConfigOpen(true)}
             onResetStats={handleResetStats}
           />
+        )}
+        {activeGame === 'clawmachine' && (
+          <ClawMachineGame onStatsUpdated={refreshStats} />
         )}
         {activeGame === 'xiuxian' && (
           <XiuxianGame

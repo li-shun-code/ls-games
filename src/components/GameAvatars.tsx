@@ -28,6 +28,8 @@ export type AvatarId =
   | 'royal_noble'
   | 'xiuxian_sword'
   | 'xiuxian_fox'
+  | 'claw_bunny'
+  | 'claw_bear'
   | 'seat_1'
   | 'seat_2'
   | 'seat_3'
@@ -536,6 +538,45 @@ export const GameAvatar: React.FC<GameAvatarProps> = ({ id, className = 'w-10 h-
         </svg>
       );
 
+    case 'claw_bunny':
+      return (
+        <svg viewBox="0 0 64 64" className={`${className} rounded-full shrink-0`} aria-hidden="true">
+          <circle cx="32" cy="32" r="32" fill="#E0F2FE" />
+          <ellipse cx="21" cy="18" rx="5.5" ry="12" transform="rotate(-14 21 18)" fill="#FFF1F2" stroke="#FDA4AF" strokeWidth="1.5" />
+          <ellipse cx="43" cy="18" rx="5.5" ry="12" transform="rotate(14 43 18)" fill="#FFF1F2" stroke="#FDA4AF" strokeWidth="1.5" />
+          <ellipse cx="21" cy="19" rx="2.6" ry="7.5" transform="rotate(-14 21 19)" fill="#FBCFE8" />
+          <ellipse cx="43" cy="19" rx="2.6" ry="7.5" transform="rotate(14 43 19)" fill="#FBCFE8" />
+          <circle cx="32" cy="37" r="16" fill="#FFFFFF" stroke="#FDE2E8" strokeWidth="1.5" />
+          <circle cx="26" cy="35" r="2.4" fill="#1E293B" />
+          <circle cx="38" cy="35" r="2.4" fill="#1E293B" />
+          <circle cx="26.8" cy="34.1" r="0.8" fill="#FFFFFF" />
+          <circle cx="38.8" cy="34.1" r="0.8" fill="#FFFFFF" />
+          <circle cx="21.5" cy="39" r="2.6" fill="#FDA4AF" opacity="0.65" />
+          <circle cx="42.5" cy="39" r="2.6" fill="#FDA4AF" opacity="0.65" />
+          <polygon points="30,38.5 34,38.5 32,41" fill="#FB7185" />
+          <path d="M29 42.5 Q32 45 35 42.5" stroke="#9F1239" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+        </svg>
+      );
+
+    case 'claw_bear':
+      return (
+        <svg viewBox="0 0 64 64" className={`${className} rounded-full shrink-0`} aria-hidden="true">
+          <circle cx="32" cy="32" r="32" fill="#FEF3C7" />
+          <circle cx="19" cy="21" r="7" fill="#C28451" />
+          <circle cx="45" cy="21" r="7" fill="#C28451" />
+          <circle cx="19" cy="21" r="3.8" fill="#FDE6C4" />
+          <circle cx="45" cy="21" r="3.8" fill="#FDE6C4" />
+          <circle cx="32" cy="36" r="16.5" fill="#D99B66" />
+          <ellipse cx="32" cy="40.5" rx="7.5" ry="5.5" fill="#FFF3E0" />
+          <circle cx="25.5" cy="33" r="2.3" fill="#1C1917" />
+          <circle cx="38.5" cy="33" r="2.3" fill="#1C1917" />
+          <circle cx="26.3" cy="32.2" r="0.8" fill="#FFFFFF" />
+          <circle cx="39.3" cy="32.2" r="0.8" fill="#FFFFFF" />
+          <ellipse cx="32" cy="38.2" rx="2.6" ry="1.9" fill="#5C3419" />
+          <path d="M29.2 41.8 Q32 44.2 34.8 41.8" stroke="#5C3419" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+        </svg>
+      );
+
     case 'role_villager':
     default:
       return (
@@ -565,9 +606,83 @@ export const GameCoverArt: React.FC<{
     | 'avalon'
     | 'rummikub'
     | 'loveletter'
-    | 'xiuxian';
+    | 'xiuxian'
+    | 'clawmachine';
   className?: string;
 }> = ({ game, className = 'w-full h-36' }) => {
+  if (game === 'clawmachine') {
+    return (
+      <svg viewBox="0 0 320 140" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="cov-claw" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#E0F2FE" />
+            <stop offset="55%" stopColor="#BAE6FD" />
+            <stop offset="100%" stopColor="#FFFFFF" />
+          </linearGradient>
+          <linearGradient id="cov-claw-metal" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#F8FAFC" />
+            <stop offset="100%" stopColor="#94A3B8" />
+          </linearGradient>
+        </defs>
+        <rect width="320" height="140" fill="url(#cov-claw)" />
+        {/* Soft sky clouds */}
+        <g fill="#FFFFFF" opacity="0.78">
+          <circle cx="56" cy="42" r="16" />
+          <circle cx="74" cy="46" r="13" />
+          <circle cx="264" cy="38" r="18" />
+          <circle cx="244" cy="43" r="12" />
+        </g>
+        {/* Cabinet Floor */}
+        <rect x="0" y="108" width="320" height="32" fill="#F8FAFC" />
+        <line x1="0" y1="108" x2="320" y2="108" stroke="#7DD3FC" strokeWidth="2" />
+        {/* Gantry Rail & Metallic 3-Prong Claw */}
+        <rect x="48" y="10" width="224" height="6" rx="3" fill="#0284C7" />
+        <rect x="148" y="8" width="24" height="12" rx="4" fill="#0369A1" />
+        <line x1="160" y1="20" x2="160" y2="44" stroke="#64748B" strokeWidth="3" />
+        <circle cx="160" cy="48" r="7" fill="url(#cov-claw-metal)" stroke="#475569" strokeWidth="1.5" />
+        <path d="M154 52 L138 69 L144 82" fill="none" stroke="#475569" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M166 52 L182 69 L176 82" fill="none" stroke="#475569" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M160 55 L160 77" fill="none" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" />
+        <circle cx="144" cy="82" r="2.8" fill="#0284C7" />
+        <circle cx="176" cy="82" r="2.8" fill="#0284C7" />
+        {/* Plush Bunny in Center */}
+        <g transform="translate(160, 102)">
+          <ellipse cx="-9" cy="-21" rx="4.5" ry="10" transform="rotate(-12 -9 -21)" fill="#FFF1F2" stroke="#FDA4AF" strokeWidth="1.2" />
+          <ellipse cx="9" cy="-21" rx="4.5" ry="10" transform="rotate(12 9 -21)" fill="#FFF1F2" stroke="#FDA4AF" strokeWidth="1.2" />
+          <circle cx="0" cy="-5" r="16" fill="#FFFFFF" stroke="#FBCFE8" strokeWidth="1.5" />
+          <circle cx="-5.5" cy="-7" r="2.1" fill="#1E293B" />
+          <circle cx="5.5" cy="-7" r="2.1" fill="#1E293B" />
+          <circle cx="-9" cy="-3" r="2.4" fill="#FDA4AF" opacity="0.7" />
+          <circle cx="9" cy="-3" r="2.4" fill="#FDA4AF" opacity="0.7" />
+          <polygon points="-2,-3 2,-3 0,-1" fill="#FB7185" />
+        </g>
+        {/* Plush Bear Left */}
+        <g transform="translate(96, 108)">
+          <circle cx="-11" cy="-16" r="5.5" fill="#C28451" />
+          <circle cx="11" cy="-16" r="5.5" fill="#C28451" />
+          <circle cx="0" cy="-5" r="15" fill="#D99B66" />
+          <ellipse cx="0" cy="-1" rx="6" ry="4.5" fill="#FFF3E0" />
+          <circle cx="-5" cy="-7" r="1.9" fill="#1C1917" />
+          <circle cx="5" cy="-7" r="1.9" fill="#1C1917" />
+          <circle cx="0" cy="-2.5" r="1.8" fill="#5C3419" />
+        </g>
+        {/* Plush Shiba Right */}
+        <g transform="translate(224, 108)">
+          <polygon points="-13,-14 -7,-25 -1,-16" fill="#F59E0B" />
+          <polygon points="13,-14 7,-25 1,-16" fill="#F59E0B" />
+          <circle cx="0" cy="-5" r="15" fill="#FBBF24" />
+          <ellipse cx="0" cy="0" rx="10" ry="7.5" fill="#FFFBEB" />
+          <circle cx="-5" cy="-7" r="1.9" fill="#1C1917" />
+          <circle cx="5" cy="-7" r="1.9" fill="#1C1917" />
+          <circle cx="0" cy="-3" r="1.8" fill="#1C1917" />
+        </g>
+        {/* Golden Star Sparkles */}
+        <circle cx="124" cy="54" r="2.5" fill="#F59E0B" />
+        <circle cx="196" cy="48" r="3" fill="#F59E0B" />
+        <circle cx="210" cy="68" r="2" fill="#0EA5E9" />
+      </svg>
+    );
+  }
   if (game === 'xiuxian') {
     return (
       <svg viewBox="0 0 320 140" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
