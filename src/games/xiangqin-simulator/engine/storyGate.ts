@@ -529,15 +529,19 @@ export function validateStoryGraphStatic(nodes: Record<string, StoryNodeDef>): s
   }
 
   for (const n of allNodes) {
-    // 2. 节拍厚度校验：第 1-3 幕非结局节点 >= 8 轮，第 4-5 幕非结局节点 >= 6 轮
-    if (!n.isEnding) {
-      const minBeats = n.chapter <= 3 ? 8 : 6;
-      if (n.beats.length < minBeats) {
-        errors.push(`节点 ${n.id} 对话节拍不足（仅 ${n.beats.length} 轮，第${n.chapter}幕规范要求 ≥ ${minBeats} 轮）`);
+    // 2. 自然节拍下限校验（废除死板 8 轮注水；枢纽节点 hub_daily 与结局节点豁免）
+    if (!n.isEnding && n.id !== 'hub_daily' && n.beats.length < 2) {
+      errors.push(`节点 ${n.id} 对话节拍不足（仅 ${n.beats.length} 轮，至少需要 2 轮）`);
+    }
+    // 2B. 旁白与 NPC 节拍严禁绑定 heroineId（防止舞台穿帮弹出女主立绘）
+    for (let i = 0; i < n.beats.length; i++) {
+      const b = n.beats[i];
+      if ((b.speaker === 'narrator' || b.speaker === 'npc') && b.heroineId) {
+        errors.push(`节点 ${n.id} 第 ${i + 1} 拍（${b.speaker}）错误绑定了 heroineId="${b.heroineId}"，会导致舞台立绘穿帮`);
       }
     }
-    // 3. 断头路校验
-    if (!n.isEnding && n.choices.length === 0) {
+    // 3. 断头路校验（returnsToHub 节点允许回到日程中心）
+    if (!n.isEnding && !n.returnsToHub && n.choices.length === 0) {
       errors.push(`非结局节点 ${n.id} 缺少分支选项`);
     }
     // 4. 死锁 flag 校验
@@ -546,17 +550,13 @@ export function validateStoryGraphStatic(nodes: Record<string, StoryNodeDef>): s
         errors.push(`节点 ${n.id} 依赖的 requiredFlag "${req}" 没有任何前序节点产出`);
       }
     }
-    // 5. 跳转目标与父节点存在性校验 + 第4-6幕防跨女主串线校验 + 第1-2幕反应节拍校验
+    // 5. 跳转目标与父节点存在性校验 + 第4-6幕防跨女主串线校验
     for (const c of n.choices) {
+      if (c.nextNodeId === '__HUB__') continue;
       const target = nodes[c.nextNodeId];
       if (!target) {
         errors.push(`节点 ${n.id} 的选项 ${c.id} 指向不存在的节点 ${c.nextNodeId}`);
         continue;
-      }
-      if (n.chapter <= 2 && !(target.isEnding && target.endingType === 'BE')) {
-        if ((c.reactionBeats?.length ?? 0) < 2) {
-          errors.push(`节点 ${n.id} 的选项 ${c.id} 缺少选后即时反应节拍（需 ≥ 2 轮 reactionBeats）`);
-        }
       }
       if (
         n.chapter >= 4 &&

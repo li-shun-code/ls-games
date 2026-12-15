@@ -87,8 +87,8 @@ function buildHint(stocks: StockItem[], day: number): StockMarketState['nextHint
   const direction: 'up' | 'down' = day % 2 === 0 ? 'up' : 'down';
   const reason =
     direction === 'up'
-      ? `沈书瑶内部研报：「${target.name}」刚拿到头部机构调研纪要，下个交易日大概率强势拉升。`
-      : `沈书瑶风险提示：「${target.name}」短期获利盘太重且财报不及预期，下个交易日注意避雷回调。`;
+      ? `沈书瑶公开行业复盘：「${target.name}」近期公开业绩与板块情绪偏强，下个交易日关注延续反弹机会（非投资建议）。`
+      : `沈书瑶公开风险提示：「${target.name}」短期涨幅偏大且获利盘较重，下个交易日注意回调风险（非投资建议）。`;
   return {
     stockId: target.id,
     stockName: target.name,

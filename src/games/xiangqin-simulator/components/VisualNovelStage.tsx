@@ -1,20 +1,29 @@
 import { useEffect, useState } from 'react';
 import {
+  Briefcase,
+  CalendarHeart,
   ChevronRight,
+  Clock,
   GitBranch,
   Lock,
+  Map as MapIcon,
   MessageSquarePlus,
   PhoneCall,
   RotateCcw,
   Send,
+  Smartphone,
   Sparkles,
   Volume2,
 } from 'lucide-react';
 import { isLLMReady, type LLMConfig } from '../../../services/llm';
+import { CITY_LOCATIONS } from '../data/cityMap';
 import { HEROINES } from '../data/heroines';
 import { PROTAGONISTS } from '../data/protagonists';
 import { STORY_NODES } from '../data/storyTree';
+import { formatSlotClock } from '../engine/scheduleEngine';
 import {
+  canUseStageAiChat,
+  NPC_AVATAR_URLS,
   resolveStageVisuals,
   shouldAdvanceOnKeyDown,
   shouldAdvanceOnStageClick,
@@ -32,6 +41,8 @@ interface VisualNovelStageProps {
   overlayOpen?: boolean;
   onOpenLLMConfig: () => void;
   onOpenStoryTree: () => void;
+  onOpenPhone: () => void;
+  onOpenMap: () => void;
 }
 
 export function VisualNovelStage({
@@ -39,12 +50,17 @@ export function VisualNovelStage({
   overlayOpen = false,
   onOpenLLMConfig,
   onOpenStoryTree,
+  onOpenPhone,
+  onOpenMap,
 }: VisualNovelStageProps) {
   const {
     protagonistId,
+    week,
+    timeSlot,
     stats,
     heroines,
     flags,
+    appointments,
     committedHeroineId,
     currentNodeId,
     currentBeatIndex,
@@ -54,6 +70,9 @@ export function VisualNovelStage({
     customStageDialogue,
     advanceBeat,
     selectChoice,
+    selectWorkweekStrategy,
+    advanceTimeSlot,
+    attendAppointment,
     applyAiStageResult,
     clearCustomStageDialogue,
     resetToProtagonistSelect,
@@ -61,16 +80,16 @@ export function VisualNovelStage({
   } = useXiangqinStore();
 
   const isAiConfigured = isLLMReady(llmConfig);
-  const openLlmDialog = (_open: boolean) => onOpenLLMConfig();
-
   const [aiBoxOpen, setAiBoxOpen] = useState(false);
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiStreamingText, setAiStreamingText] = useState('');
+  const [confirmSkipOpen, setConfirmSkipOpen] = useState(false);
 
   const node = STORY_NODES[currentNodeId];
   if (!node) return null;
 
+  const isHub = node.id === 'hub_daily';
   const isPlayingReaction = Boolean(pendingTransition && pendingTransition.reactionBeats.length > 0);
   const beat = isPlayingReaction
     ? pendingTransition!.reactionBeats[
@@ -78,19 +97,27 @@ export function VisualNovelStage({
       ]
     : node.beats[Math.min(currentBeatIndex, Math.max(0, node.beats.length - 1))];
 
-  const hasMoreBeats = isPlayingReaction || currentBeatIndex + 1 < node.beats.length;
+  const hasMoreBeats = isPlayingReaction || (!isHub && currentBeatIndex + 1 < node.beats.length);
   const canAdvance = hasMoreBeats || Boolean(customStageDialogue);
 
   const visuals = resolveStageVisuals(node, beat, customStageDialogue);
-  const portraitHeroine = visuals.portraitHeroineId ? HEROINES[visuals.portraitHeroineId] : undefined;
-  const statusHeroineId = visuals.statusHeroineId;
-  const statusHeroine = statusHeroineId ? HEROINES[statusHeroineId] : undefined;
-  const statusHeroineState = statusHeroineId ? heroines[statusHeroineId] : undefined;
+  const portraitHeroine =
+    visuals.portraitHeroineId && heroines[visuals.portraitHeroineId]?.offlineMet
+      ? HEROINES[visuals.portraitHeroineId]
+      : undefined;
 
-  // AI 自由对话目标女主：优先当前在场/通话女主，其次节点主女主
-  const aiTargetHeroineId = visuals.portraitHeroineId ?? visuals.statusHeroineId ?? node.heroineId;
-  const aiTargetHeroine = aiTargetHeroineId ? HEROINES[aiTargetHeroineId] : undefined;
-  const aiTargetHeroineState = aiTargetHeroineId ? heroines[aiTargetHeroineId] : undefined;
+  const npcId = beat?.speaker === 'npc' ? (beat.npcId ?? beat.npcAvatarId) : undefined;
+  const npcPortraitUrl = npcId ? NPC_AVATAR_URLS[npcId] : undefined;
+  const protagonist = PROTAGONISTS[protagonistId];
+
+  const statusHeroineId = visuals.statusHeroineId;
+  const statusHeroine =
+    statusHeroineId && heroines[statusHeroineId]?.offlineMet ? HEROINES[statusHeroineId] : undefined;
+  const statusHeroineState = statusHeroine ? heroines[statusHeroine.id] : undefined;
+
+  const allowStageAi = canUseStageAiChat(node, heroines, visuals);
+  const aiTargetHeroine = allowStageAi && statusHeroine ? statusHeroine : undefined;
+  const aiTargetHeroineState = aiTargetHeroine ? heroines[aiTargetHeroine.id] : undefined;
 
   const usedAiTurns = aiTurnsByNode[currentNodeId] ?? 0;
   const remainingAiTurns = Math.max(0, MAX_AI_TURNS_PER_NODE - usedAiTurns);
@@ -103,6 +130,10 @@ export function VisualNovelStage({
     : beat?.speakerName ?? '旁白';
   const displayText = aiStreamingText || customStageDialogue?.text || beat?.text || '';
 
+  const currentSlotApt = appointments.find(
+    (a) => a.status === 'scheduled' && a.week === week && a.slot === timeSlot,
+  );
+
   const triggerAdvance = () => {
     if (customStageDialogue) {
       clearCustomStageDialogue();
@@ -111,22 +142,19 @@ export function VisualNovelStage({
     }
   };
 
-  // 全局空格 / 回车推进（弹窗打开、输入框聚焦或选项展开时防误触）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isEditableFocused = Boolean(
         target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.isContentEditable),
+          (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable),
       );
       if (
         shouldAdvanceOnKeyDown({
           key: e.key,
           canAdvance,
           aiLoading,
-          overlayOpen: overlayOpen || aiBoxOpen,
+          overlayOpen: overlayOpen || aiBoxOpen || confirmSkipOpen,
           isEditableFocused,
         })
       ) {
@@ -147,7 +175,7 @@ export function VisualNovelStage({
       shouldAdvanceOnStageClick({
         canAdvance,
         aiLoading,
-        overlayOpen: overlayOpen || aiBoxOpen,
+        overlayOpen: overlayOpen || aiBoxOpen || confirmSkipOpen,
         isInteractiveTarget,
       })
     ) {
@@ -158,11 +186,11 @@ export function VisualNovelStage({
   const handleSendAi = async () => {
     if (!aiTargetHeroine || !aiTargetHeroineState) return;
     if (remainingAiTurns <= 0) {
-      pushToast(`本节点 AI 自由对话已达上限（${MAX_AI_TURNS_PER_NODE}轮），请选择分支选项推进`, 'warn');
+      pushToast(`本场约会自由对话已达上限（${MAX_AI_TURNS_PER_NODE}轮），请选择选项推进`, 'warn');
       return;
     }
     if (!isAiConfigured) {
-      openLlmDialog(true);
+      onOpenLLMConfig();
       return;
     }
     const text = aiInput.trim();
@@ -174,7 +202,7 @@ export function VisualNovelStage({
         mode: 'stage',
         heroine: aiTargetHeroine,
         heroineState: aiTargetHeroineState,
-        protagonist: PROTAGONISTS[protagonistId],
+        protagonist,
         stats,
         committedHeroineName: committedHeroineId ? HEROINES[committedHeroineId].name : null,
         sceneContext: `${node.chapterTitle} - ${node.title}（${beat?.text ?? ''}）`,
@@ -222,7 +250,6 @@ export function VisualNovelStage({
         alt={node.title}
         className="absolute inset-0 h-full w-full object-cover object-center transition-all duration-700"
       />
-      {/* 电影级暗角与底部渐变衬托字幕 */}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-black/45" />
       <div className="pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-black/55 via-transparent to-black/50 md:block" />
 
@@ -233,19 +260,15 @@ export function VisualNovelStage({
           className="absolute left-3 top-14 z-20 flex items-center gap-2 rounded-full border border-sky-400/40 bg-sky-950/80 px-3 py-1 text-[11px] text-sky-200 backdrop-blur-md"
         >
           <span>重温模式（不影响主线）</span>
-          <button
-            type="button"
-            onClick={onOpenStoryTree}
-            className="underline hover:text-white cursor-pointer"
-          >
+          <button type="button" onClick={onOpenStoryTree} className="underline hover:text-white cursor-pointer">
             返回分支图
           </button>
         </div>
       )}
 
-      {/* 女主半身立绘：严格按在场逻辑渲染（旁白/NPC/远程语音绝不乱挂立绘） */}
-      {portraitHeroine && (
-        <div className="pointer-events-none absolute bottom-[34%] left-1/2 z-10 h-[52%] -translate-x-1/2 md:bottom-0 md:left-[3%] md:h-[82%] md:max-h-[620px] md:translate-x-0">
+      {/* 角色立绘层：女主 / NPC / 男主（严禁未见面女主现身，矮横屏自动缩高避让） */}
+      {portraitHeroine ? (
+        <div className="pointer-events-none absolute bottom-[32%] left-1/2 z-10 h-[50%] -translate-x-1/2 max-h-[540px] md:bottom-0 md:left-[4%] md:h-[78%] md:translate-x-0 [@media(max-height:500px)]:h-[62%]">
           <HeroinePortrait
             heroineId={portraitHeroine.id}
             outfit={displayOutfit}
@@ -253,11 +276,45 @@ export function VisualNovelStage({
             className="h-full"
           />
         </div>
+      ) : npcPortraitUrl && !beat?.isRemoteCall ? (
+        <div className="pointer-events-none absolute bottom-[32%] left-1/2 z-10 h-[48%] -translate-x-1/2 max-h-[520px] md:bottom-0 md:left-[4%] md:h-[76%] md:translate-x-0 [@media(max-height:500px)]:h-[60%]">
+          <img
+            src={npcPortraitUrl}
+            alt={displaySpeaker}
+            className="h-full w-auto object-contain object-bottom drop-shadow-[0_14px_30px_rgba(0,0,0,0.65)]"
+          />
+        </div>
+      ) : (isHub || beat?.speaker === 'player') ? (
+        <div className="pointer-events-none absolute bottom-[32%] left-1/2 z-10 h-[46%] -translate-x-1/2 max-h-[480px] opacity-95 md:bottom-0 md:left-[4%] md:h-[72%] md:translate-x-0 [@media(max-height:500px)]:h-[58%]">
+          <img
+            src={protagonist.portraitUrl}
+            alt={protagonist.name}
+            className="h-full w-auto object-contain object-bottom drop-shadow-[0_14px_30px_rgba(0,0,0,0.65)]"
+          />
+        </div>
+      ) : null}
+
+      {/* 远程视频/语音通话小窗（老妈/王姨打来微信视频时显示） */}
+      {npcPortraitUrl && beat?.isRemoteCall && (
+        <div className="pointer-events-none absolute right-3 top-14 z-20 flex items-center gap-2.5 rounded-2xl border border-emerald-400/40 bg-slate-950/85 p-2.5 text-white shadow-2xl backdrop-blur-md">
+          <img
+            src={npcPortraitUrl}
+            alt={displaySpeaker}
+            className="h-12 w-12 rounded-xl border border-white/15 object-cover object-top"
+          />
+          <div>
+            <div className="flex items-center gap-1 text-xs font-bold text-emerald-300">
+              <PhoneCall className="h-3.5 w-3.5 animate-pulse" />
+              {displaySpeaker}
+            </div>
+            <div className="mt-0.5 text-[10px] text-white/65">微信连线中…</div>
+          </div>
+        </div>
       )}
 
-      {/* 右上角角色状态微胶囊（仅当女主真实在场或处于远程语音通话中展示） */}
+      {/* 右上角女主状态微胶囊（仅线下见面后展示） */}
       {statusHeroine && statusHeroineState && (
-        <div className="pointer-events-none absolute right-2.5 top-12 z-20 flex items-center gap-2 rounded-2xl border border-white/15 bg-black/60 px-2.5 py-1.5 text-[11px] text-white backdrop-blur-md sm:right-4 sm:top-14 sm:px-3 sm:text-xs">
+        <div className="pointer-events-none absolute right-2.5 top-14 z-20 flex items-center gap-2 rounded-2xl border border-white/15 bg-black/65 px-2.5 py-1.5 text-[11px] text-white backdrop-blur-md sm:right-4 sm:px-3 sm:text-xs">
           <HeroineExprAvatar
             heroineId={statusHeroine.id}
             mood={displayMood}
@@ -266,56 +323,189 @@ export function VisualNovelStage({
           <div className="leading-tight">
             <div className="flex items-center gap-1.5 font-medium text-[#E2C275]">
               <span>{statusHeroine.name}</span>
-              {visuals.isRemoteCall ? (
-                <span className="flex items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                  <PhoneCall className="h-2.5 w-2.5" /> 微信语音
-                </span>
-              ) : (
-                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white/80">
-                  {MOOD_LABEL[displayMood]}
-                </span>
-              )}
+              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white/80">
+                {MOOD_LABEL[displayMood]}
+              </span>
             </div>
             <div className="mt-0.5 flex items-center gap-2 text-[10px] text-white/80 sm:text-[11px]">
               <span>心动 {statusHeroineState.heart}</span>
-              <span className={statusHeroineState.guard >= 70 ? 'text-rose-400 font-semibold' : ''}>
+              <span className={statusHeroineState.guard >= 70 ? 'font-semibold text-rose-400' : ''}>
                 戒心 {statusHeroineState.guard}
               </span>
-              {statusHeroineState.debt > 0 && (
-                <span className="text-amber-300">欠¥{statusHeroineState.debt}</span>
-              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* 交互容器：竖屏下为底部纵向堆叠（选项在上、字幕在下），横屏/桌面下为左右影视构图 */}
+      {/* 交互容器：竖屏纵向堆叠 / 桌面影视构图 */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-2 px-3 pb-3 md:inset-0 md:block md:p-0">
-        {/* 选项区 / 结局卡（竖屏在字幕正上方，桌面在右下角） */}
-        {!hasMoreBeats && !customStageDialogue && (
+        {/* ==================== 日程中心行动面板 (hub_daily) ==================== */}
+        {isHub && (
           <div
             data-no-stage-advance="true"
-            className="pointer-events-auto flex max-h-[34dvh] w-full flex-col gap-1.5 overflow-y-auto md:absolute md:bottom-6 md:right-6 md:max-h-[58dvh] md:w-[37%] md:min-w-[270px] md:max-w-[420px] md:gap-2"
+            className="pointer-events-auto flex max-h-[48dvh] w-full flex-col gap-2 overflow-y-auto md:absolute md:bottom-6 md:right-6 md:max-h-[68dvh] md:w-[39%] md:min-w-[300px] md:max-w-[440px]"
+          >
+            <div className="rounded-2xl border border-white/15 bg-slate-950/85 p-3.5 text-white shadow-2xl backdrop-blur-md">
+              <div className="mb-2 flex items-center justify-between text-xs">
+                <span className="font-bold text-sky-300">
+                  <Clock className="mr-1 inline h-3.5 w-3.5" />
+                  {formatSlotClock(week, timeSlot)}
+                </span>
+                <span className="text-[11px] text-white/60">精力 {stats.energy}/100</span>
+              </div>
+
+              {/* 工作日打包策略选择 */}
+              {timeSlot === 'workweek' ? (
+                <div className="space-y-1.5">
+                  <p className="mb-2 text-[11px] text-white/75">
+                    选择本周一至周五的工作重心（结算周薪并进入周三晚自由时段）：
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => selectWorkweekStrategy('balanced')}
+                    className="flex w-full items-center justify-between rounded-xl border border-emerald-400/30 bg-emerald-950/60 px-3 py-2 text-left text-xs transition hover:bg-emerald-900/70"
+                  >
+                    <div>
+                      <div className="font-bold text-emerald-200">
+                        <Briefcase className="mr-1 inline h-3.5 w-3.5" />
+                        稳健上班保精力
+                      </div>
+                      <div className="text-[10px] text-white/70">正常周薪 · 精力 +10</div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-emerald-300" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectWorkweekStrategy('overtime')}
+                    className="flex w-full items-center justify-between rounded-xl border border-amber-400/30 bg-amber-950/60 px-3 py-2 text-left text-xs transition hover:bg-amber-900/70"
+                  >
+                    <div>
+                      <div className="font-bold text-amber-200">拼命冲绩效（高薪）</div>
+                      <div className="text-[10px] text-white/70">1.45倍周薪 + 奖金 · 洞察 +1 · 精力 -30</div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-amber-300" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectWorkweekStrategy('afterwork_social')}
+                    className="flex w-full items-center justify-between rounded-xl border border-sky-400/30 bg-sky-950/60 px-3 py-2 text-left text-xs transition hover:bg-sky-900/70"
+                  >
+                    <div>
+                      <div className="font-bold text-sky-200">准点下班社交进修</div>
+                      <div className="text-[10px] text-white/70">0.95倍周薪 · 情商 +1 · 精力 -10</div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-sky-300" />
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {/* 如果本时段有预约，置顶醒目赴约入口 */}
+                  {currentSlotApt && (
+                    <button
+                      type="button"
+                      onClick={() => attendAppointment(currentSlotApt.id)}
+                      className="flex w-full items-center justify-between rounded-xl bg-rose-600 px-3.5 py-2.5 text-left text-xs font-bold text-white shadow-lg transition hover:bg-rose-700"
+                    >
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <CalendarHeart className="h-4 w-4" />
+                          立刻赴约：与 {HEROINES[currentSlotApt.heroineId].name} 见面！
+                        </div>
+                        <div className="mt-0.5 text-[10px] font-normal text-rose-100">
+                          地点：{CITY_LOCATIONS[currentSlotApt.locationId].name}
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={onOpenPhone}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-950/65 py-2.5 text-xs font-bold text-emerald-200 hover:bg-emerald-900/70"
+                    >
+                      <Smartphone className="h-4 w-4" />
+                      刷手机/微信约人
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onOpenMap}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-950/65 py-2.5 text-xs font-bold text-sky-200 hover:bg-sky-900/70"
+                    >
+                      <MapIcon className="h-4 w-4" />
+                      都市指南行动
+                    </button>
+                  </div>
+
+                  {/* 推进到下一时段（若本时段有约则二次确认防误跳爽约） */}
+                  {!confirmSkipOpen ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (currentSlotApt) setConfirmSkipOpen(true);
+                        else advanceTimeSlot();
+                      }}
+                      className="w-full rounded-xl border border-white/15 bg-white/10 py-2 text-xs font-semibold text-white/80 hover:bg-white/20"
+                    >
+                      结束本时段，推进到下一时段 →
+                    </button>
+                  ) : (
+                    <div className="rounded-xl border border-rose-400/50 bg-rose-950/80 p-2.5 text-xs text-rose-100">
+                      <p className="font-semibold">
+                        警告：本时段你约了 {HEROINES[currentSlotApt!.heroineId].name}！直接跳过将触发爽约惩罚，确定要跳过吗？
+                      </p>
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmSkipOpen(false)}
+                          className="flex-1 rounded-lg bg-white/15 py-1.5 font-semibold text-white hover:bg-white/25"
+                        >
+                          取消，先去赴约
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmSkipOpen(false);
+                            advanceTimeSlot();
+                          }}
+                          className="flex-1 rounded-lg bg-rose-600 py-1.5 font-bold text-white hover:bg-rose-700"
+                        >
+                          确认跳过
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ==================== 剧情选项区 / 结局卡 ==================== */}
+        {!isHub && !hasMoreBeats && !customStageDialogue && (
+          <div
+            data-no-stage-advance="true"
+            className="pointer-events-auto flex max-h-[34dvh] w-full flex-col gap-1.5 overflow-y-auto md:absolute md:bottom-6 md:right-6 md:max-h-[58dvh] md:w-[37%] md:min-w-[270px] md:max-w-[420px] md:gap-2 [@media(max-height:500px)]:max-h-[45dvh]"
           >
             {node.isEnding ? (
-              <div className="rounded-2xl border border-[#C5A46D]/50 bg-black/80 p-3.5 text-white backdrop-blur-md shadow-2xl sm:p-4">
+              <div className="rounded-2xl border border-[#C5A46D]/50 bg-black/85 p-3.5 text-white shadow-2xl backdrop-blur-md sm:p-4">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[#E2C275]">
                   {node.endingType === 'HE'
                     ? '完美达成 · HAPPY ENDING'
-                    : node.endingType === 'FUNNY'
-                      ? '爆笑名场面 · FUNNY ENDING'
+                    : node.endingType === 'NE'
+                      ? '平淡是真 · NORMAL ENDING'
                       : '现实考验 · BAD ENDING'}
                 </div>
-                <div className="mt-1 text-sm font-bold text-white sm:text-base">{node.endingTitle}</div>
-                <p className="mt-1 text-xs leading-relaxed text-white/80">{node.endingSummary}</p>
+                <div className="mt-1 text-sm font-bold text-white sm:text-base">{node.title}</div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={onOpenStoryTree}
-                    className="flex flex-1 min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-500 cursor-pointer"
+                    className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-500 cursor-pointer"
                   >
                     <GitBranch className="h-3.5 w-3.5" />
-                    回到分支树改写结局
+                    查看分支回溯
                   </button>
                   <button
                     type="button"
@@ -329,31 +519,25 @@ export function VisualNovelStage({
               </div>
             ) : (
               <>
-                {/* AI 自由对话输入展开区 */}
-                {node.allowAiChat && aiTargetHeroine && (
+                {allowStageAi && aiTargetHeroine && (
                   <div>
                     {!aiBoxOpen ? (
                       <button
                         type="button"
                         onClick={() => setAiBoxOpen(true)}
                         disabled={remainingAiTurns <= 0}
-                        className="flex w-full min-h-[38px] items-center justify-between rounded-full border border-sky-400/40 bg-sky-950/80 px-3.5 py-1.5 text-xs text-sky-200 backdrop-blur-md transition hover:border-sky-300 hover:bg-sky-900/85 disabled:opacity-50 cursor-pointer"
+                        className="flex min-h-[38px] w-full items-center justify-between rounded-full border border-sky-400/40 bg-sky-950/80 px-3.5 py-1.5 text-xs text-sky-200 backdrop-blur-md transition hover:border-sky-300 hover:bg-sky-900/85 disabled:opacity-50 cursor-pointer"
                       >
                         <span className="flex items-center gap-1.5 truncate">
                           <Sparkles className="h-3.5 w-3.5 shrink-0 text-sky-300" />
-                          <span className="truncate">亲自开口（AI 自由对话）</span>
+                          <span className="truncate">亲自开口（面对面 AI 自由对话）</span>
                         </span>
                         <span className="ml-2 shrink-0 text-[10px] text-sky-300/85">
                           {isAiConfigured ? `剩 ${remainingAiTurns} 轮` : '去配置'}
                         </span>
                       </button>
                     ) : (
-                      <div className="rounded-2xl border border-sky-400/45 bg-slate-950/92 p-2.5 backdrop-blur-md shadow-xl">
-                        {node.aiHint && (
-                          <div className="mb-1.5 text-[11px] text-sky-200/80">
-                            {node.aiHint}（剩余 {remainingAiTurns} 轮）
-                          </div>
-                        )}
+                      <div className="rounded-2xl border border-sky-400/45 bg-slate-950/92 p-2.5 shadow-xl backdrop-blur-md">
                         <div className="flex items-center gap-1.5">
                           <input
                             type="text"
@@ -365,7 +549,7 @@ export function VisualNovelStage({
                             placeholder={
                               isAiConfigured
                                 ? `对${aiTargetHeroine.name}说点什么…`
-                                : '点击右侧先配置 AI 模型（不配也可玩固定选项）'
+                                : '点击右侧先配置 AI 模型'
                             }
                             disabled={aiLoading}
                             className="flex-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs text-white placeholder:text-white/40 focus:border-sky-400 focus:outline-none"
@@ -392,9 +576,9 @@ export function VisualNovelStage({
                   </div>
                 )}
 
-                {/* 固定悬浮编号选项栈（接入 9 道门禁实时检定） */}
                 {node.choices.map((choice, idx) => {
-                  const targetNode = STORY_NODES[choice.nextNodeId];
+                  const targetNode =
+                    choice.nextNodeId === '__HUB__' ? STORY_NODES.hub_daily : STORY_NODES[choice.nextNodeId];
                   const gate = evaluateChoiceGate({
                     choice,
                     stats,
@@ -412,8 +596,8 @@ export function VisualNovelStage({
                       title={gate.passed ? undefined : gate.reason}
                       className={`group flex min-h-[42px] items-center gap-2 rounded-2xl border px-3 py-2 text-left text-xs backdrop-blur-md transition md:rounded-full md:px-3.5 md:text-sm ${
                         gate.passed
-                          ? 'border-white/20 bg-black/72 text-white hover:border-[#E2C275] hover:bg-black/85 cursor-pointer'
-                          : 'border-rose-400/35 bg-black/55 text-white/55 hover:bg-black/65 cursor-not-allowed'
+                          ? 'border-white/20 bg-black/75 text-white hover:border-[#E2C275] hover:bg-black/90 cursor-pointer'
+                          : 'border-rose-400/35 bg-black/55 text-white/55 cursor-not-allowed'
                       }`}
                     >
                       <span
@@ -421,31 +605,16 @@ export function VisualNovelStage({
                           gate.passed ? 'text-[#E2C275]' : 'text-rose-300/75'
                         }`}
                       >
-                        {gate.passed ? (
-                          CIRCLED_NUMS[idx] ?? `${idx + 1}.`
-                        ) : (
-                          <Lock className="h-3.5 w-3.5" />
-                        )}
+                        {gate.passed ? CIRCLED_NUMS[idx] ?? `${idx + 1}.` : <Lock className="h-3.5 w-3.5" />}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="leading-snug">{choice.label}</div>
                         {!gate.passed && gate.reason && (
                           <div className="mt-0.5 truncate text-[10px] text-rose-300/90">
-                            门禁拦截：{gate.reason}
+                            条件未满足：{gate.reason}
                           </div>
                         )}
                       </div>
-                      {choice.checkLabel && (
-                        <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                            gate.passed
-                              ? 'border border-emerald-400/30 bg-emerald-500/20 text-emerald-300'
-                              : 'border border-rose-400/30 bg-rose-500/20 text-rose-300'
-                          }`}
-                        >
-                          {choice.checkLabel}
-                        </span>
-                      )}
                     </button>
                   );
                 })}
@@ -454,7 +623,6 @@ export function VisualNovelStage({
           </div>
         )}
 
-        {/* AI 回复确认按钮 */}
         {customStageDialogue && !aiLoading && (
           <div className="pointer-events-auto flex justify-end md:absolute md:bottom-6 md:right-6">
             <button
@@ -468,8 +636,8 @@ export function VisualNovelStage({
           </div>
         )}
 
-        {/* 字幕框：竖屏底栏全宽 / 横屏桌面左下渐变字幕区（点击任意处均可推进） */}
-        <div className="pointer-events-auto rounded-2xl border border-white/10 bg-black/82 px-3.5 py-3 backdrop-blur-md md:absolute md:bottom-5 md:left-6 md:right-[41%] md:rounded-xl md:border-none md:bg-gradient-to-r md:from-black/85 md:via-black/70 md:to-transparent md:px-5 md:py-3.5">
+        {/* 字幕框 */}
+        <div className="pointer-events-auto rounded-2xl border border-white/10 bg-black/82 px-3.5 py-3 backdrop-blur-md md:absolute md:bottom-5 md:left-6 md:right-[42%] md:rounded-xl md:border-none md:bg-gradient-to-r md:from-black/85 md:via-black/70 md:to-transparent md:px-5 md:py-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="shrink-0 text-sm font-semibold tracking-wide text-[#E2C275] sm:text-base">
@@ -494,16 +662,14 @@ export function VisualNovelStage({
                 </button>
               )}
               {canAdvance && (
-                <span className="flex items-center gap-0.5 text-[11px] text-[#E2C275] animate-pulse">
+                <span className="flex animate-pulse items-center gap-0.5 text-[11px] text-[#E2C275]">
                   点任意处继续 <ChevronRight className="h-3.5 w-3.5" />
                 </span>
               )}
             </div>
           </div>
           <div className="my-1.5 h-px w-40 bg-gradient-to-r from-[#C5A46D]/75 to-transparent sm:w-48" />
-          <p className="text-xs leading-relaxed text-white/95 sm:text-sm sm:leading-6">
-            {displayText}
-          </p>
+          <p className="text-xs leading-relaxed text-white/95 sm:text-sm sm:leading-6">{displayText}</p>
         </div>
       </div>
     </div>

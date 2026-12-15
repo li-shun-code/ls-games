@@ -1,1238 +1,1185 @@
-import { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight,
-  CreditCard,
-  Eye,
+  ArrowLeft,
+  CalendarHeart,
+  Check,
+  ChevronRight,
   Gift,
-  HandCoins,
   Heart,
-  Lock,
-  MapPin,
-  MessageCircle,
-  Plus,
+  Info,
   RefreshCw,
   Send,
-  ShieldAlert,
-  Smartphone,
   Sparkles,
-  ThumbsUp,
-  TrendingDown,
   TrendingUp,
-  UtensilsCrossed,
-  Volume2,
+  UserPlus,
+  Wallet,
   X,
 } from 'lucide-react';
 import { isLLMReady, type LLMConfig } from '../../../services/llm';
-import { DELIVERY_MENU, RED_PACKET_OPTIONS, TRANSFER_OPTIONS } from '../data/deliveryMenu';
+import { CITY_LOCATIONS } from '../data/cityMap';
+import { DELIVERY_MENU } from '../data/deliveryMenu';
 import { HEROINE_LIST, HEROINES } from '../data/heroines';
 import { PROTAGONISTS } from '../data/protagonists';
-import { WECHAT_QUICK_REPLIES } from '../data/wechatScripts';
+import { MOM_QUICK_REPLIES, WECHAT_QUICK_REPLIES } from '../data/wechatScripts';
+import {
+  formatSlotClock,
+  getSlotKey,
+  getUpcomingAvailableSlots,
+} from '../engine/scheduleEngine';
+import { NPC_AVATAR_URLS } from '../engine/stageVisuals';
 import { runHeroineAiDialogue } from '../services/aiDialogue';
-import { voicePlayer } from '../services/voicePlayer';
 import { useXiangqinStore } from '../store/useXiangqinStore';
-import type { HeroineId } from '../types';
-import { HeroineExprAvatar } from './HeroinePortrait';
+import type {
+  CityLocationId,
+  HeroineId,
+  PhoneAppId,
+  PhoneRouteTarget,
+  TimeSlot,
+} from '../types';
 
-interface PhoneDrawerProps {
+const PHONE_ASSET_BASE = './assets/games/xiangqin-simulator/phone';
+
+interface Props {
   open: boolean;
   llmConfig: LLMConfig;
   onOpenLLMConfig: () => void;
   onClose: () => void;
+  initialRoute?: PhoneRouteTarget | null;
 }
 
-type PhoneTab = 'wechat' | 'meituan' | 'stock' | 'moments' | 'bank' | 'intel';
-type WechatActionPanel = 'none' | 'red_packet' | 'transfer' | 'borrow';
+const STAGE_CN: Record<string, string> = {
+  stranger: '未认识',
+  online_chat: '线上破冰',
+  icebreak: '初次见面',
+  dating: '恋爱磨合',
+  cohabiting: '同居阶段',
+  meet_parents: '已见家长',
+  married: '修成正果',
+  blocked: '已被拉黑',
+};
 
-export function PhoneDrawer({ open, llmConfig, onOpenLLMConfig, onClose }: PhoneDrawerProps) {
-  const {
-    protagonistId,
-    stats,
-    heroines,
-    committedHeroineId,
-    wechatChats,
-    unreadWechatIds,
-    moments,
-    bankSms,
-    deliveryOrders,
-    stockMarket,
-    stockHoldings,
-    markWechatRead,
-    sendQuickWechatReply,
-    appendAiWechatExchange,
-    sendRedPacket,
-    sendTransfer,
-    repayDebt,
-    requestBorrowFixed,
-    orderFoodDelivery,
-    buyStockShares,
-    sellStockShares,
-    refreshStockMarket,
-    likeMoment,
-    revealHeroineIntel,
-    pushToast,
-  } = useXiangqinStore();
+const DATE_LOCATIONS: CityLocationId[] = ['cafe', 'alley', 'museum', 'mall', 'riverside', 'hsr_station'];
 
-  const isAiConfigured = isLLMReady(llmConfig);
-  const openLlmDialog = (_open: boolean) => onOpenLLMConfig();
+export const PhoneDrawer: React.FC<Props> = ({ open, llmConfig, onOpenLLMConfig, onClose, initialRoute }) => {
+  const [app, setApp] = useState<PhoneAppId>('home');
+  const [wechatView, setWechatView] = useState<'list' | 'new_friends' | 'chat' | 'mom_chat' | 'profile'>('list');
+  const [activeHeroineId, setActiveHeroineId] = useState<HeroineId | null>(null);
+  const [chatTab, setChatTab] = useState<'replies' | 'invite' | 'money' | 'ai'>('replies');
+  const [aiInput, setAiInput] = useState('');
+  const [aiSending, setAiSending] = useState(false);
+  const [inviteSlotIdx, setInviteSlotIdx] = useState(0);
+  const [inviteLoc, setInviteLoc] = useState<CityLocationId>('cafe');
+  const [deliveryTarget, setDeliveryTarget] = useState<HeroineId | ''>('');
 
-  // 门禁 1：仅展示在主线中已正式认识的女主
-  const metHeroines = useMemo(
-    () => HEROINE_LIST.filter((h) => heroines[h.id]?.met),
-    [heroines],
-  );
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
-  const [tab, setTab] = useState<PhoneTab>('wechat');
-  const [activeHeroineId, setActiveHeroineId] = useState<HeroineId>('zhou_wanning');
-  const [actionPanel, setActionPanel] = useState<WechatActionPanel>('none');
-  const [borrowAmount, setBorrowAmount] = useState<number>(1000);
-  const [meituanCategory, setMeituanCategory] = useState<'all' | 'milk_tea' | 'coffee' | 'meal'>('all');
-  const [inputText, setInputText] = useState('');
-  const [sendingAi, setSendingAi] = useState(false);
+  const protagonistId = useXiangqinStore((s) => s.protagonistId);
+  const committedHeroineId = useXiangqinStore((s) => s.committedHeroineId);
+  const week = useXiangqinStore((s) => s.week);
+  const timeSlot = useXiangqinStore((s) => s.timeSlot);
+  const stats = useXiangqinStore((s) => s.stats);
+  const heroines = useXiangqinStore((s) => s.heroines);
+  const friendRequests = useXiangqinStore((s) => s.friendRequests);
+  const appointments = useXiangqinStore((s) => s.appointments);
+  const wechatChats = useXiangqinStore((s) => s.wechatChats);
+  const unreadWechatIds = useXiangqinStore((s) => s.unreadWechatIds);
+  const usedQuickReplyIds = useXiangqinStore((s) => s.usedQuickReplyIds);
+  const usedMomReplyIds = useXiangqinStore((s) => s.usedMomReplyIds);
+  const momMessages = useXiangqinStore((s) => s.momMessages);
+  const unreadMomCount = useXiangqinStore((s) => s.unreadMomCount);
+  const moments = useXiangqinStore((s) => s.moments);
+  const bankSms = useXiangqinStore((s) => s.bankSms);
+  const deliveryOrders = useXiangqinStore((s) => s.deliveryOrders);
+  const stockMarket = useXiangqinStore((s) => s.stockMarket);
+  const stockHoldings = useXiangqinStore((s) => s.stockHoldings);
+  const lastManualStockRefreshSlot = useXiangqinStore((s) => s.lastManualStockRefreshSlot);
+
+  const acceptFriendRequest = useXiangqinStore((s) => s.acceptFriendRequest);
+  const declineFriendRequest = useXiangqinStore((s) => s.declineFriendRequest);
+  const markWechatRead = useXiangqinStore((s) => s.markWechatRead);
+  const markMomRead = useXiangqinStore((s) => s.markMomRead);
+  const replyToMom = useXiangqinStore((s) => s.replyToMom);
+  const sendQuickWechatReply = useXiangqinStore((s) => s.sendQuickWechatReply);
+  const appendAiWechatExchange = useXiangqinStore((s) => s.appendAiWechatExchange);
+  const scheduleDate = useXiangqinStore((s) => s.scheduleDate);
+  const apologizeMissedDate = useXiangqinStore((s) => s.apologizeMissedDate);
+  const revealHeroineIntel = useXiangqinStore((s) => s.revealHeroineIntel);
+  const sendRedPacket = useXiangqinStore((s) => s.sendRedPacket);
+  const sendTransfer = useXiangqinStore((s) => s.sendTransfer);
+  const repayDebt = useXiangqinStore((s) => s.repayDebt);
+  const requestBorrowFixed = useXiangqinStore((s) => s.requestBorrowFixed);
+  const orderFoodDelivery = useXiangqinStore((s) => s.orderFoodDelivery);
+  const likeMoment = useXiangqinStore((s) => s.likeMoment);
+  const buyStockShares = useXiangqinStore((s) => s.buyStockShares);
+  const sellStockShares = useXiangqinStore((s) => s.sellStockShares);
+  const refreshStockMarket = useXiangqinStore((s) => s.refreshStockMarket);
+
+  useEffect(() => {
+    if (open && initialRoute) {
+      setApp(initialRoute.app);
+      if (initialRoute.wechatView) setWechatView(initialRoute.wechatView);
+      if (initialRoute.heroineId) {
+        setActiveHeroineId(initialRoute.heroineId);
+        markWechatRead(initialRoute.heroineId);
+      }
+      if (initialRoute.wechatView === 'mom_chat') {
+        markMomRead();
+      }
+    }
+  }, [open, initialRoute, markWechatRead, markMomRead]);
+
+  const upcomingSlots = useMemo(() => getUpcomingAvailableSlots(week, timeSlot, 4), [week, timeSlot]);
+
+  useEffect(() => {
+    if (activeHeroineId) {
+      const pref = HEROINES[activeHeroineId].preferredLocations[0];
+      if (pref) setInviteLoc(pref);
+    }
+  }, [activeHeroineId]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [wechatChats, momMessages, activeHeroineId, wechatView]);
 
   if (!open) return null;
 
-  const effectiveHeroineId: HeroineId = heroines[activeHeroineId]?.met
-    ? activeHeroineId
-    : metHeroines[0]?.id ?? 'zhou_wanning';
+  const pendingReqCount = friendRequests.filter((r) => r.status === 'pending').length;
+  const totalWechatBadge = pendingReqCount + unreadWechatIds.length + unreadMomCount;
+  const metHeroines = HEROINE_LIST.filter((h) => heroines[h.id]?.met);
+  const visibleMoments = moments.filter((m) => m.authorName === '老妈' || heroines[m.heroineId]?.met);
+  const curSlotKey = getSlotKey(week, timeSlot);
+  const stockRefreshUsed = lastManualStockRefreshSlot === curSlotKey;
 
-  const activeHeroine = HEROINES[effectiveHeroineId];
-  const activeState = heroines[effectiveHeroineId];
-  const chats = wechatChats[effectiveHeroineId] ?? [];
-  const quickReplies = WECHAT_QUICK_REPLIES[effectiveHeroineId] ?? [];
+  const activeHDef = activeHeroineId ? HEROINES[activeHeroineId] : null;
+  const activeHState = activeHeroineId ? heroines[activeHeroineId] : null;
+  const activeMissedApt = activeHeroineId
+    ? appointments.find((a) => a.heroineId === activeHeroineId && a.status === 'missed')
+    : undefined;
 
-  const visibleMoments = moments.filter((m) => heroines[m.heroineId]?.met);
-  const filteredMenu =
-    meituanCategory === 'all'
-      ? DELIVERY_MENU
-      : DELIVERY_MENU.filter((i) => i.category === meituanCategory);
+  const availableQuickReplies = activeHeroineId && activeHState
+    ? (WECHAT_QUICK_REPLIES[activeHeroineId] ?? []).filter((r) => {
+        if (usedQuickReplyIds.includes(r.id)) return false;
+        if (r.stage === 'warming') {
+          return activeHState.heart >= 20 || activeHState.offlineMet;
+        }
+        if (r.stage === 'dating') {
+          return activeHState.offlineMet && ((activeHState.datesCompleted ?? 0) >= 1 || activeHState.heart >= 42);
+        }
+        return true;
+      })
+    : [];
+
+  const availableMomReplies = MOM_QUICK_REPLIES.filter(
+    (r) => r.minWeek <= week && !usedMomReplyIds.includes(r.id),
+  );
 
   const handleSendAiWechat = async () => {
-    if (!isAiConfigured) {
-      openLlmDialog(true);
+    if (!activeHeroineId || !activeHDef || !activeHState || !aiInput.trim() || aiSending) return;
+    if (!isLLMReady(llmConfig)) {
+      onOpenLLMConfig();
       return;
     }
-    const txt = inputText.trim();
-    if (!txt || sendingAi) return;
-    if (activeState.stage === 'blocked') {
-      pushToast(`${activeHeroine.name} 已将你拉黑，请先在分支图回溯！`, 'warn');
-      return;
-    }
-    setSendingAi(true);
+    const text = aiInput.trim();
+    setAiInput('');
+    setAiSending(true);
     try {
       const res = await runHeroineAiDialogue({
         mode: 'wechat',
-        heroine: activeHeroine,
-        heroineState: activeState,
+        heroine: activeHDef,
+        heroineState: activeHState,
         protagonist: PROTAGONISTS[protagonistId],
         stats,
-        committedHeroineName: committedHeroineId ? HEROINES[committedHeroineId].name : null,
-        sceneContext: '手机微信私聊（可要地址、可聊天升温、也可开口周转借钱）',
-        history: chats,
-        userInput: txt,
+        committedHeroineName: committedHeroineId ? HEROINES[committedHeroineId].name : undefined,
+        sceneContext: `微信私聊（${formatSlotClock(week, timeSlot)}）`,
+        userInput: text,
         llmConfig,
       });
-      setInputText('');
-      appendAiWechatExchange(effectiveHeroineId, txt, res);
-    } catch (err) {
-      pushToast((err as Error).message || 'AI 微信回复失败', 'warn');
+      appendAiWechatExchange(activeHeroineId, text, res);
     } finally {
-      setSendingAi(false);
+      setAiSending(false);
     }
   };
 
+  const handleScheduleDate = () => {
+    if (!activeHeroineId) return;
+    const slotChoice = upcomingSlots[inviteSlotIdx] ?? upcomingSlots[0];
+    if (!slotChoice) return;
+    const res = scheduleDate(
+      activeHeroineId,
+      slotChoice.week,
+      slotChoice.slot as Exclude<TimeSlot, 'workweek'>,
+      inviteLoc,
+    );
+    if (res.ok) {
+      setChatTab('replies');
+    }
+  };
+
+  const APPS: Array<{ id: PhoneAppId; name: string; icon: string; badge?: number }> = [
+    { id: 'wechat', name: '微信', icon: `${PHONE_ASSET_BASE}/app_wechat.png`, badge: totalWechatBadge },
+    { id: 'meituan', name: '美团外卖', icon: `${PHONE_ASSET_BASE}/app_meituan.png` },
+    { id: 'stock', name: '掌上证券', icon: `${PHONE_ASSET_BASE}/app_stock.png` },
+    { id: 'moments', name: '朋友圈', icon: `${PHONE_ASSET_BASE}/app_moments.png` },
+    { id: 'bank', name: '手机银行', icon: `${PHONE_ASSET_BASE}/app_bank.png` },
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-      {/* 手机竖屏全屏铺满，桌面/横屏右侧拟真手机壳 */}
-      <div className="flex h-[100dvh] w-full flex-col border-white/15 bg-slate-950 text-white shadow-2xl sm:max-w-[440px] sm:border-l">
-        {/* 手机顶部状态栏 */}
-        <div className="flex items-center justify-between border-b border-white/10 bg-slate-900/95 px-4 py-3">
+    <div className="fixed inset-0 z-50 flex items-center justify-end bg-slate-900/55 backdrop-blur-sm sm:p-4">
+      <div className="relative flex h-full w-full flex-col overflow-hidden bg-slate-950 shadow-2xl sm:h-[90vh] sm:max-h-[820px] sm:w-[400px] sm:rounded-[38px] sm:border-[6px] sm:border-slate-800">
+        {/* 顶部手机状态栏 */}
+        <div className="flex shrink-0 items-center justify-between bg-slate-900/90 px-5 py-2 text-[11px] font-medium text-white">
+          <span>{formatSlotClock(week, timeSlot)}</span>
           <div className="flex items-center gap-2">
-            <Smartphone className="h-4 w-4 text-sky-400" />
-            <span className="text-sm font-bold">随身手机</span>
-            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-              余额 ¥{stats.savings.toLocaleString()}
-            </span>
+            <span className="text-emerald-400">5G</span>
+            <span>¥{stats.savings.toLocaleString()}</span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="ml-1 rounded-full bg-white/15 p-1 text-white hover:bg-white/25"
+              aria-label="收起手机"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/80 hover:bg-white/20 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
 
-        {/* 6 大 App 切换栏：微信 / 美团 / 炒股 / 朋友圈 / 银行 / 档案 */}
-        <div className="grid grid-cols-6 border-b border-white/10 bg-slate-900/60 text-[10px]">
-          {[
-            { id: 'wechat' as const, label: '微信', icon: MessageCircle, badge: unreadWechatIds.length },
-            { id: 'meituan' as const, label: '外卖', icon: UtensilsCrossed },
-            { id: 'stock' as const, label: '炒股', icon: TrendingUp },
-            { id: 'moments' as const, label: '朋友圈', icon: Heart },
-            { id: 'bank' as const, label: '银行', icon: CreditCard },
-            { id: 'intel' as const, label: '档案', icon: Eye },
-          ].map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 font-medium transition cursor-pointer ${
-                  active
-                    ? item.id === 'meituan'
-                      ? 'border-b-2 border-amber-400 bg-amber-500/15 text-amber-300'
-                      : item.id === 'stock'
-                        ? 'border-b-2 border-rose-400 bg-rose-500/15 text-rose-300'
-                        : 'border-b-2 border-sky-400 bg-sky-500/15 text-sky-300'
-                    : 'text-white/60 hover:text-white'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{item.label}</span>
-                {item.badge ? (
-                  <span className="absolute right-2 top-1 rounded-full bg-rose-500 px-1 text-[9px] text-white">
-                    {item.badge}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* 内容区 */}
-        <div className="flex-1 overflow-hidden">
-          {/* ================= 1. 微信（聊天 + 发红包 + 转账 + 借钱 + 还债） ================= */}
-          {tab === 'wechat' && (
-            <div className="flex h-full flex-col">
-              {/* 已认识联系人横条 */}
-              <div className="flex gap-2 overflow-x-auto border-b border-white/10 px-3 py-2">
-                {metHeroines.map((h) => {
-                  const selected = h.id === effectiveHeroineId;
-                  const unread = unreadWechatIds.includes(h.id);
-                  const blocked = heroines[h.id].stage === 'blocked';
-                  return (
-                    <button
-                      key={h.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveHeroineId(h.id);
-                        setActionPanel('none');
-                        markWechatRead(h.id);
-                      }}
-                      className={`relative flex shrink-0 items-center gap-1.5 rounded-xl border px-2 py-1 text-xs transition cursor-pointer ${
-                        selected
-                          ? 'border-sky-400 bg-sky-500/20 text-white'
-                          : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/10'
-                      }`}
-                    >
-                      <HeroineExprAvatar
-                        heroineId={h.id}
-                        mood={heroines[h.id].currentMood}
-                        sizeClass="h-6 w-6"
-                      />
-                      <span>{h.name}</span>
-                      {blocked && <span className="text-[10px] text-rose-400">拉黑</span>}
-                      {unread && !blocked && <span className="h-2 w-2 rounded-full bg-rose-500" />}
-                    </button>
-                  );
-                })}
+        {/* 主屏幕 / 各 App 视图 */}
+        <div className="relative flex flex-1 flex-col overflow-hidden bg-slate-50">
+          {/* ================= 桌面主屏 ================= */}
+          {app === 'home' && (
+            <div
+              className="flex flex-1 flex-col justify-between overflow-y-auto bg-cover bg-center p-5"
+              style={{ backgroundImage: `url(${PHONE_ASSET_BASE}/wallpaper.png)` }}
+            >
+              <div className="mt-2 rounded-2xl bg-white/80 p-3.5 text-slate-800 shadow-sm backdrop-blur-md">
+                <div className="flex items-center justify-between text-xs font-semibold text-sky-700">
+                  <span>第 {week} / 8 周 · 脱单进度</span>
+                  <span>精力 {stats.energy}/100</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-600">
+                  {pendingReqCount > 0
+                    ? `微信有 ${pendingReqCount} 条新好友申请待筛选，点开微信看看吧！`
+                    : `已通过 ${metHeroines.length} 位联系人，约会安排可在微信里发起。`}
+                </p>
               </div>
 
-              {/* 当前联系人信息条（显示心动/戒心/地址状态/欠款状态） */}
-              <div className="flex flex-wrap items-center justify-between gap-1 bg-slate-900/70 px-3.5 py-1.5 text-[11px] text-white/80">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-white">{activeHeroine.name}</span>
-                  <span className="text-white/50">· {activeHeroine.originTag}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span>
-                    心动 <strong className="text-sky-300">{activeState.heart}</strong>
-                  </span>
-                  <span>
-                    戒心{' '}
-                    <strong className={activeState.guard >= 70 ? 'text-rose-400' : 'text-amber-300'}>
-                      {activeState.guard}
-                    </strong>
-                  </span>
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] ${
-                      activeState.addressUnlocked
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-white/10 text-white/50'
-                    }`}
-                  >
-                    {activeState.addressUnlocked ? '已有地址' : '无地址'}
-                  </span>
-                </div>
-              </div>
-
-              {/* 若有未还借款，显示一键还债提示条 */}
-              {activeState.debt > 0 && (
-                <div className="flex items-center justify-between border-b border-amber-400/25 bg-amber-950/45 px-3.5 py-1.5 text-[11px] text-amber-200">
-                  <span>当前欠 {activeHeroine.name} 借款：¥{activeState.debt.toLocaleString()}</span>
+              <div className="my-auto grid grid-cols-3 gap-x-4 gap-y-6 py-6">
+                {APPS.map((item) => (
                   <button
+                    key={item.id}
                     type="button"
-                    onClick={() => repayDebt(effectiveHeroineId)}
-                    className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
+                    onClick={() => {
+                      setApp(item.id);
+                      if (item.id === 'wechat') setWechatView('list');
+                    }}
+                    className="group flex flex-col items-center gap-1.5"
                   >
-                    一键还清
+                    <div className="relative h-16 w-16 overflow-hidden rounded-[18px] shadow-md transition-transform group-hover:scale-105 group-active:scale-95">
+                      <img src={item.icon} alt={item.name} className="h-full w-full object-cover" />
+                      {item.badge && item.badge > 0 ? (
+                        <span className="absolute right-1 top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white shadow">
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </div>
+                    <span className="rounded-full bg-slate-900/55 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
+                      {item.name}
+                    </span>
                   </button>
-                </div>
-              )}
-
-              {/* 聊天气泡区（支持微信红包 / 橙色转账 / 外卖卡片） */}
-              <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
-                {chats.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex items-start gap-2 ${
-                      msg.sender === 'player' ? 'flex-row-reverse' : ''
-                    }`}
-                  >
-                    {msg.sender === 'heroine' && (
-                      <HeroineExprAvatar
-                        heroineId={effectiveHeroineId}
-                        mood={activeState.currentMood}
-                        sizeClass="h-8 w-8 shrink-0"
-                      />
-                    )}
-
-                    {msg.cardType && msg.cardType !== 'text' ? (
-                      <div
-                        className={`w-[78%] max-w-[260px] overflow-hidden rounded-2xl border shadow-md ${
-                          msg.cardType === 'delivery'
-                            ? 'border-amber-400/50 bg-amber-500/20 text-amber-100'
-                            : msg.cardType === 'red_packet_refund'
-                              ? 'border-rose-400/40 bg-rose-950/70 text-rose-200'
-                              : msg.cardType === 'transfer_in'
-                                ? 'border-orange-400/60 bg-orange-500/25 text-orange-100'
-                                : 'border-orange-400/50 bg-gradient-to-br from-orange-600/85 to-amber-600/80 text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 px-3 py-2.5">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/25">
-                            {msg.cardType === 'delivery' ? (
-                              <UtensilsCrossed className="h-4 w-4 text-amber-300" />
-                            ) : msg.cardType === 'red_packet' || msg.cardType === 'red_packet_refund' ? (
-                              <Gift className="h-4 w-4 text-amber-200" />
-                            ) : (
-                              <ArrowLeftRight className="h-4 w-4 text-white" />
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-bold">
-                              ¥{(msg.cardAmount ?? 0).toLocaleString()}
-                            </div>
-                            <div className="truncate text-[11px] opacity-90">{msg.text}</div>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between bg-black/25 px-3 py-1 text-[10px] opacity-85">
-                          <span>{msg.cardTitle}</span>
-                          <span>{msg.time}</span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div
-                        className={`max-w-[78%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
-                          msg.sender === 'player'
-                            ? 'bg-sky-600 text-white'
-                            : 'border border-white/10 bg-slate-800 text-white/95'
-                        }`}
-                      >
-                        <p>{msg.text}</p>
-                        <div className="mt-1 flex items-center justify-between gap-2 text-[10px] opacity-70">
-                          <span>{msg.time}</span>
-                          {msg.audioKey && (
-                            <button
-                              type="button"
-                              onClick={() => voicePlayer.play(msg.audioKey)}
-                              className="flex items-center gap-0.5 text-sky-300 hover:text-white cursor-pointer"
-                            >
-                              <Volume2 className="h-3 w-3" /> 语音
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
                 ))}
               </div>
 
-              {/* 底部功能区：快捷选项 + 微信「+」资金抽屉 + AI 自由输入 */}
-              <div className="border-t border-white/10 bg-slate-900/95 p-3 space-y-2">
-                {activeState.stage === 'blocked' ? (
-                  <div className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-950/60 py-2 text-xs text-rose-300">
-                    <ShieldAlert className="h-4 w-4" />
-                    消息已发出，但被对方拒收（请从分支图回溯）
-                  </div>
-                ) : (
-                  <>
-                    {/* 微信扩展功能抽屉：发红包 / 转账 / 开口借钱 */}
-                    {actionPanel !== 'none' && (
-                      <div className="rounded-xl border border-white/15 bg-slate-950/90 p-2.5 space-y-2">
-                        <div className="flex items-center justify-between text-xs font-bold">
-                          <span className="text-amber-300">
-                            {actionPanel === 'red_packet'
-                              ? `发微信红包给 ${activeHeroine.name}`
-                              : actionPanel === 'transfer'
-                                ? `余额转账给 ${activeHeroine.name}`
-                                : `向 ${activeHeroine.name} 开口借钱周转`}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setActionPanel('none')}
-                            className="text-[11px] text-white/60 hover:text-white cursor-pointer"
-                          >
-                            关闭
-                          </button>
-                        </div>
+              <div className="rounded-2xl bg-white/75 px-3.5 py-2 text-center text-[11px] text-slate-700 backdrop-blur-md">
+                提示：联系人资料与王姨打听底细已整合进「微信」右上角资料页
+              </div>
+            </div>
+          )}
 
-                        {actionPanel === 'red_packet' && (
-                          <div className="space-y-1.5">
-                            {RED_PACKET_OPTIONS.map((opt) => (
-                              <button
-                                key={opt.amount}
-                                type="button"
-                                onClick={() => {
-                                  sendRedPacket(effectiveHeroineId, opt.amount, opt.note);
-                                  setActionPanel('none');
-                                }}
-                                className="flex w-full items-center justify-between rounded-lg border border-orange-400/30 bg-orange-500/15 px-3 py-2 text-xs text-orange-100 hover:bg-orange-500/25 cursor-pointer"
-                              >
-                                <span>{opt.label}</span>
-                                <span className="text-[10px] text-amber-300">点击发送</span>
-                              </button>
-                            ))}
-                            {activeHeroine.independentRedPacketSensitive && (
-                              <p className="text-[10px] text-rose-300/80">
-                                提示：独立型女生在未确立恋爱前收到 ≥¥520 大额红包可能会退回并涨戒心。
-                              </p>
+          {/* ================= 微信 App ================= */}
+          {app === 'wechat' && (
+            <div className="flex flex-1 flex-col overflow-hidden bg-slate-100">
+              {/* 微信顶栏 */}
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (wechatView === 'profile') setWechatView('chat');
+                    else if (wechatView !== 'list') setWechatView('list');
+                    else setApp('home');
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-sky-600"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  {wechatView === 'list' ? '桌面' : '返回'}
+                </button>
+                <span className="text-sm font-bold text-slate-900">
+                  {wechatView === 'list' && '微信'}
+                  {wechatView === 'new_friends' && '新的朋友'}
+                  {wechatView === 'mom_chat' && '老妈'}
+                  {wechatView === 'chat' && activeHDef?.name}
+                  {wechatView === 'profile' && `${activeHDef?.name} · 资料与底细`}
+                </span>
+                {wechatView === 'chat' && activeHeroineId ? (
+                  <button
+                    type="button"
+                    onClick={() => setWechatView('profile')}
+                    className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-100"
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                    资料
+                  </button>
+                ) : (
+                  <span className="w-10" />
+                )}
+              </div>
+
+              {/* 1) 微信消息列表 */}
+              {wechatView === 'list' && (
+                <div className="flex-1 divide-y divide-slate-200/80 overflow-y-auto bg-white">
+                  {/* 新的朋友入口 */}
+                  <button
+                    type="button"
+                    onClick={() => setWechatView('new_friends')}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50"
+                  >
+                    <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white">
+                      <UserPlus className="h-5 w-5" />
+                      {pendingReqCount > 0 && (
+                        <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
+                          {pendingReqCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-bold text-slate-900">新的朋友</span>
+                        <span className="text-[11px] text-amber-600">
+                          {pendingReqCount > 0 ? `${pendingReqCount} 位待筛选` : '暂无新申请'}
+                        </span>
+                      </div>
+                      <p className="truncate text-xs text-slate-500">
+                        长辈与朋友推荐的相亲名片，由你自主决定通过或婉拒
+                      </p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  </button>
+
+                  {/* 置顶老妈会话 */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markMomRead();
+                      setWechatView('mom_chat');
+                    }}
+                    className="flex w-full items-center gap-3 bg-sky-50/40 px-4 py-3 text-left transition hover:bg-sky-50"
+                  >
+                    <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+                      <img src={NPC_AVATAR_URLS.mom} alt="老妈" className="h-full w-full object-cover object-top" />
+                      {unreadMomCount > 0 && (
+                        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
+                          {unreadMomCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-bold text-slate-900">老妈（置顶）</span>
+                        <span className="text-[10px] text-slate-400">
+                          {momMessages[momMessages.length - 1]?.time}
+                        </span>
+                      </div>
+                      <p className="truncate text-xs text-slate-500">
+                        {momMessages[momMessages.length - 1]?.text}
+                      </p>
+                    </div>
+                  </button>
+
+                  {/* 已通过的好友列表 */}
+                  {metHeroines.length === 0 ? (
+                    <div className="px-6 py-10 text-center text-xs text-slate-400">
+                      还没有通过任何女嘉宾的好友申请，先点上方「新的朋友」挑合眼缘的聊聊吧！
+                    </div>
+                  ) : (
+                    metHeroines.map((hDef) => {
+                      const hs = heroines[hDef.id];
+                      const msgs = wechatChats[hDef.id] ?? [];
+                      const lastMsg = msgs[msgs.length - 1];
+                      const isUnread = unreadWechatIds.includes(hDef.id);
+                      const hasApt = appointments.some((a) => a.heroineId === hDef.id && a.status === 'scheduled');
+                      return (
+                        <button
+                          key={hDef.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveHeroineId(hDef.id);
+                            markWechatRead(hDef.id);
+                            setChatTab('replies');
+                            setWechatView('chat');
+                          }}
+                          className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50"
+                        >
+                          <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+                            <img
+                              src={hDef.portraits.work}
+                              alt={hDef.name}
+                              className="h-full w-full object-cover object-top"
+                            />
+                            {isUnread && (
+                              <span className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-white" />
                             )}
                           </div>
-                        )}
-
-                        {actionPanel === 'transfer' && (
-                          <div className="space-y-1.5">
-                            {TRANSFER_OPTIONS.map((opt) => (
-                              <button
-                                key={opt.amount}
-                                type="button"
-                                onClick={() => {
-                                  sendTransfer(effectiveHeroineId, opt.amount, opt.note);
-                                  setActionPanel('none');
-                                }}
-                                className="flex w-full items-center justify-between rounded-lg border border-sky-400/30 bg-sky-500/15 px-3 py-2 text-xs text-sky-100 hover:bg-sky-500/25 cursor-pointer"
-                              >
-                                <span>{opt.label}</span>
-                                <span className="text-[10px] text-sky-300">扣除余额</span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {actionPanel === 'borrow' && (
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between text-[11px] text-white/70">
-                              <span>选择借款金额：</span>
-                              <div className="flex gap-1.5">
-                                {[500, 1000, 2000, 3000].map((amt) => (
-                                  <button
-                                    key={amt}
-                                    type="button"
-                                    onClick={() => setBorrowAmount(amt)}
-                                    className={`rounded px-2 py-0.5 text-[11px] cursor-pointer ${
-                                      borrowAmount === amt
-                                        ? 'bg-amber-500 font-bold text-slate-950'
-                                        : 'bg-white/10 text-white/75'
-                                    }`}
-                                  >
-                                    ¥{amt}
-                                  </button>
-                                ))}
-                              </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-sm font-bold text-slate-900">{hDef.name}</span>
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                {STAGE_CN[hs.stage]} · ♥{hs.heart}
+                              </span>
                             </div>
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {[
-                                { style: 'sincere' as const, label: '诚恳说明急事' },
-                                { style: 'humor' as const, label: '幽默撒娇周转' },
-                                { style: 'shameless' as const, label: '厚脸皮硬要' },
-                              ].map((s) => (
-                                <button
-                                  key={s.style}
-                                  type="button"
-                                  onClick={() => {
-                                    requestBorrowFixed(effectiveHeroineId, borrowAmount, s.style);
-                                    setActionPanel('none');
-                                  }}
-                                  className="rounded-lg border border-white/15 bg-white/10 px-2 py-2 text-[11px] text-white hover:border-amber-400 hover:bg-amber-500/20 cursor-pointer"
-                                >
-                                  {s.label}
-                                </button>
-                              ))}
-                            </div>
-                            <p className="text-[10px] text-white/55">
-                              风控提示：心动 ≥ {activeHeroine.borrowMinHeart} 且戒心 ≤ 40 才可能同意；未达门槛开口会被当杀猪盘拉黑！也可用下方 AI 输入框亲自说服她。
+                            <p className="mt-0.5 truncate text-xs text-slate-500">
+                              {hasApt ? '📅 已约好见面，记得去城市地图赴约！' : lastMsg?.text ?? '已通过好友，开始聊天吧'}
                             </p>
                           </div>
-                        )}
-                      </div>
-                    )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
 
-                    {/* 快捷微信动作条 */}
-                    <div className="grid grid-cols-4 gap-1.5">
+              {/* 2) 新的朋友审核列表 */}
+              {wechatView === 'new_friends' && (
+                <div className="flex-1 space-y-3 overflow-y-auto p-3">
+                  {friendRequests.map((req) => {
+                    const hDef = HEROINES[req.heroineId];
+                    return (
+                      <div
+                        key={req.heroineId}
+                        className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm"
+                      >
+                        <div className="flex items-start gap-3">
+                          <img
+                            src={hDef.portraits.work}
+                            alt={hDef.name}
+                            className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover object-top"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-sm font-bold text-slate-900">
+                                {hDef.name} · {hDef.age}岁
+                              </span>
+                              <span className="text-[10px] text-slate-400">{req.receivedClock}</span>
+                            </div>
+                            <div className="text-[11px] font-medium text-sky-700">
+                              {hDef.profession}（介绍人：{req.introducer}）
+                            </div>
+                            <p className="mt-1.5 rounded-xl bg-slate-50 p-2 text-xs leading-relaxed text-slate-600">
+                              “{req.verificationNote}”
+                            </p>
+                          </div>
+                        </div>
+                        <div className="mt-3 flex items-center justify-end gap-2">
+                          {req.status === 'pending' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => declineFriendRequest(req.heroineId)}
+                                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                              >
+                                礼貌婉拒（精力+8）
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => acceptFriendRequest(req.heroineId)}
+                                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                通过验证
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-xs font-semibold text-slate-400">
+                              {req.status === 'accepted' ? '已添加为好友' : '已礼貌婉拒'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* 3) 老妈专属微信对话 */}
+              {wechatView === 'mom_chat' && (
+                <div className="flex flex-1 flex-col overflow-hidden">
+                  <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+                    {momMessages.map((m) => (
+                      <div
+                        key={m.id}
+                        className={`flex items-start gap-2 ${m.sender === 'player' ? 'flex-row-reverse' : ''}`}
+                      >
+                        {m.sender !== 'player' && (
+                          <img
+                            src={NPC_AVATAR_URLS.mom}
+                            alt="老妈"
+                            className="h-8 w-8 shrink-0 rounded-lg object-cover object-top"
+                          />
+                        )}
+                        <div
+                          className={`max-w-[78%] rounded-2xl px-3 py-2 text-xs leading-relaxed shadow-sm ${
+                            m.sender === 'player'
+                              ? 'bg-emerald-500 text-white'
+                              : 'bg-white text-slate-800'
+                          }`}
+                        >
+                          <p>{m.text}</p>
+                          <span
+                            className={`mt-1 block text-[10px] ${
+                              m.sender === 'player' ? 'text-emerald-100' : 'text-slate-400'
+                            }`}
+                          >
+                            {m.time}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                    <div ref={chatEndRef} />
+                  </div>
+                  <div className="shrink-0 space-y-1.5 border-t border-slate-200 bg-white p-3">
+                    {availableMomReplies.length === 0 ? (
+                      <p className="text-center text-xs text-slate-400">
+                        老妈最近叮嘱的话你都回复过啦，下周她还会发来新关心～
+                      </p>
+                    ) : (
+                      availableMomReplies.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => replyToMom(r.id)}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50"
+                        >
+                          {r.label}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* 4) 联系人聊天界面 */}
+              {wechatView === 'chat' && activeHDef && activeHState && (
+                <div className="flex flex-1 flex-col overflow-hidden">
+                  {/* 顶部状态迷你条 */}
+                  <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600">
+                    <span>
+                      {STAGE_CN[activeHState.stage]} · 心动 <strong className="text-rose-600">{activeHState.heart}</strong> · 戒心{' '}
+                      <strong className="text-amber-600">{activeHState.guard}</strong>
+                    </span>
+                    <span>已约会 {activeHState.datesCompleted ?? 0}/3 次</span>
+                  </div>
+
+                  {/* 爽约道歉补救条 */}
+                  {activeMissedApt && activeHState.stage !== 'blocked' && (
+                    <div className="flex shrink-0 items-center justify-between gap-2 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                      <span>上次爽约了她！趁现在诚恳道歉补救</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          setActionPanel(actionPanel === 'red_packet' ? 'none' : 'red_packet')
-                        }
-                        className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[11px] transition cursor-pointer ${
-                          actionPanel === 'red_packet'
-                            ? 'border-orange-400 bg-orange-500/25 text-orange-200'
-                            : 'border-white/10 bg-white/5 text-white/80 hover:bg-white/10'
-                        }`}
+                        onClick={() => apologizeMissedDate(activeMissedApt.id)}
+                        className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-700"
                       >
-                        <Gift className="h-3 w-3 text-orange-400" /> 发红包
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActionPanel(actionPanel === 'transfer' ? 'none' : 'transfer')
-                        }
-                        className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[11px] transition cursor-pointer ${
-                          actionPanel === 'transfer'
-                            ? 'border-sky-400 bg-sky-500/25 text-sky-200'
-                            : 'border-white/10 bg-white/5 text-white/80 hover:bg-white/10'
-                        }`}
-                      >
-                        <ArrowLeftRight className="h-3 w-3 text-sky-400" /> 转账
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActionPanel(actionPanel === 'borrow' ? 'none' : 'borrow')
-                        }
-                        className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[11px] transition cursor-pointer ${
-                          actionPanel === 'borrow'
-                            ? 'border-amber-400 bg-amber-500/25 text-amber-200'
-                            : 'border-white/10 bg-white/5 text-white/80 hover:bg-white/10'
-                        }`}
-                      >
-                        <HandCoins className="h-3 w-3 text-amber-400" /> 借钱
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTab('meituan')}
-                        className="flex items-center justify-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/10 py-1.5 text-[11px] text-amber-200 hover:bg-amber-500/20 cursor-pointer"
-                      >
-                        <UtensilsCrossed className="h-3 w-3 text-amber-400" /> 点外卖
+                        诚恳道歉
                       </button>
                     </div>
+                  )}
 
-                    {/* 固定回复选项（包含要地址选项） */}
-                    <div className="max-h-28 space-y-1.5 overflow-y-auto">
-                      {quickReplies.map((qr) => (
-                        <button
-                          key={qr.id}
-                          type="button"
-                          onClick={() => sendQuickWechatReply(effectiveHeroineId, qr.id)}
-                          className="flex w-full items-center justify-between rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-left text-[11px] text-white/90 hover:border-sky-400 hover:bg-sky-500/15 cursor-pointer"
+                  {/* 消息流 */}
+                  <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+                    {(wechatChats[activeHDef.id] ?? []).map((m) =>
+                      m.sender === 'system' ? (
+                        <div key={m.id} className="text-center text-[11px] text-slate-400">
+                          {m.text}
+                        </div>
+                      ) : (
+                        <div
+                          key={m.id}
+                          className={`flex items-start gap-2 ${m.sender === 'player' ? 'flex-row-reverse' : ''}`}
                         >
-                          <span className="line-clamp-1 flex-1">{qr.label}</span>
-                          {qr.unlockAddress && !activeState.addressUnlocked && (
-                            <span className="ml-1.5 shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                              要地址
-                            </span>
+                          {m.sender === 'heroine' && (
+                            <img
+                              src={activeHDef.portraits.work}
+                              alt={activeHDef.name}
+                              className="h-8 w-8 shrink-0 rounded-lg object-cover object-top"
+                            />
                           )}
-                          {qr.checkLabel && (
-                            <span className="ml-1.5 shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">
-                              {qr.checkLabel}
+                          <div
+                            className={`max-w-[78%] rounded-2xl px-3 py-2 text-xs leading-relaxed shadow-sm ${
+                              m.cardType && m.cardType !== 'text'
+                                ? 'border border-amber-300 bg-amber-50 text-amber-900'
+                                : m.sender === 'player'
+                                  ? 'bg-emerald-500 text-white'
+                                  : 'bg-white text-slate-800'
+                            }`}
+                          >
+                            {m.cardTitle && (
+                              <div className="mb-1 text-[11px] font-bold text-amber-700">
+                                {m.cardTitle}
+                                {m.cardAmount ? ` · ¥${m.cardAmount}` : ''}
+                              </div>
+                            )}
+                            <p>{m.text}</p>
+                            <span
+                              className={`mt-1 block text-[10px] ${
+                                m.sender === 'player' && !m.cardType ? 'text-emerald-100' : 'text-slate-400'
+                              }`}
+                            >
+                              {m.time}
                             </span>
-                          )}
+                          </div>
+                        </div>
+                      ),
+                    )}
+                    <div ref={chatEndRef} />
+                  </div>
+
+                  {/* 底部操作切换栏 */}
+                  <div className="shrink-0 border-t border-slate-200 bg-white">
+                    <div className="grid grid-cols-4 border-b border-slate-100 text-[11px] font-semibold">
+                      {[
+                        { id: 'replies' as const, label: '话术' },
+                        { id: 'invite' as const, label: '约见面' },
+                        { id: 'money' as const, label: '红包/转账' },
+                        { id: 'ai' as const, label: '自由聊' },
+                      ].map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setChatTab(t.id)}
+                          className={`py-2 transition ${
+                            chatTab === t.id
+                              ? 'border-b-2 border-sky-600 text-sky-700'
+                              : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          {t.label}
                         </button>
                       ))}
                     </div>
 
-                    {/* AI 自由输入框 */}
-                    <div className="flex items-center gap-1.5 pt-0.5">
+                    <div className="max-h-52 overflow-y-auto p-3">
+                      {chatTab === 'replies' && (
+                        <div className="space-y-1.5">
+                          {availableQuickReplies.length === 0 ? (
+                            <p className="py-2 text-center text-xs text-slate-400">
+                              快捷话题已聊完，试试点「约见面」或「自由聊」吧！
+                            </p>
+                          ) : (
+                            availableQuickReplies.slice(0, 3).map((r) => (
+                              <button
+                                key={r.id}
+                                type="button"
+                                onClick={() => sendQuickWechatReply(activeHDef.id, r.id)}
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs text-slate-700 transition hover:border-sky-300 hover:bg-sky-50"
+                              >
+                                <div className="font-medium">{r.label}</div>
+                                {r.checkLabel && (
+                                  <span className="mt-0.5 inline-block text-[10px] font-semibold text-sky-600">
+                                    {r.checkLabel}
+                                  </span>
+                                )}
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      )}
+
+                      {chatTab === 'invite' && (
+                        <div className="space-y-2.5 text-xs">
+                          <div>
+                            <div className="mb-1 font-semibold text-slate-700">1. 选择约会时段</div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {upcomingSlots.map((sl, idx) => (
+                                <button
+                                  key={`${sl.week}-${sl.slot}`}
+                                  type="button"
+                                  onClick={() => setInviteSlotIdx(idx)}
+                                  className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium ${
+                                    inviteSlotIdx === idx
+                                      ? 'border-sky-600 bg-sky-50 text-sky-700'
+                                      : 'border-slate-200 bg-white text-slate-600'
+                                  }`}
+                                >
+                                  {sl.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="mb-1 font-semibold text-slate-700">2. 选择约会地点</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {DATE_LOCATIONS.map((locId) => {
+                                const isPref = activeHDef.preferredLocations.includes(locId);
+                                return (
+                                  <button
+                                    key={locId}
+                                    type="button"
+                                    onClick={() => setInviteLoc(locId)}
+                                    className={`rounded-lg border px-2.5 py-1 text-[11px] ${
+                                      inviteLoc === locId
+                                        ? 'border-sky-600 bg-sky-600 font-bold text-white'
+                                        : 'border-slate-200 bg-white text-slate-600'
+                                    }`}
+                                  >
+                                    {CITY_LOCATIONS[locId].name.split(' ')[0]}
+                                    {isPref ? ' ★' : ''}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleScheduleDate}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                          >
+                            <CalendarHeart className="h-4 w-4" />
+                            发送约会邀请（约好后去地图赴约）
+                          </button>
+                        </div>
+                      )}
+
+                      {chatTab === 'money' && (
+                        <div className="space-y-2 text-xs">
+                          <div className="flex items-center justify-between text-[11px] text-slate-500">
+                            <span>本周心意额度：{activeHState.weeklyGiftCount ?? 0} / 2 次</span>
+                            {activeHState.debt > 0 && (
+                              <span className="font-bold text-rose-600">
+                                待还借款 ¥{activeHState.debt.toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => sendRedPacket(activeHDef.id, 200, '请你喝杯好咖啡～')}
+                              className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-500 py-2 font-bold text-white hover:bg-rose-600"
+                            >
+                              <Gift className="h-3.5 w-3.5" />
+                              发 ¥200 红包
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => sendTransfer(activeHDef.id, 520, '一点小心意')}
+                              className="inline-flex items-center justify-center gap-1 rounded-xl bg-amber-500 py-2 font-bold text-white hover:bg-amber-600"
+                            >
+                              <Wallet className="h-3.5 w-3.5" />
+                              转 ¥520
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => requestBorrowFixed(activeHDef.id, 1000, 'sincere')}
+                              className="rounded-xl border border-slate-200 bg-slate-50 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              诚恳周转 ¥1,000
+                            </button>
+                            {activeHState.debt > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => repayDebt(activeHDef.id)}
+                                className="rounded-xl bg-emerald-600 py-1.5 font-bold text-white hover:bg-emerald-700"
+                              >
+                                还清 ¥{activeHState.debt}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {chatTab === 'ai' && (
+                        <div className="space-y-2">
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={aiInput}
+                              onChange={(e) => setAiInput(e.target.value)}
+                              onKeyDown={(e) => e.key === 'Enter' && handleSendAiWechat()}
+                              placeholder={`给 ${activeHDef.name} 发消息…`}
+                              className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-sky-500"
+                            />
+                            <button
+                              type="button"
+                              disabled={aiSending || !aiInput.trim()}
+                              onClick={handleSendAiWechat}
+                              className="inline-flex items-center gap-1 rounded-xl bg-sky-600 px-3 py-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              {aiSending ? '发送中' : '发送'}
+                            </button>
+                          </div>
+                          <p className="text-[10px] text-slate-400">
+                            每时段前 2 条自由对话计入心动/戒心变化，多约线下见面升温更快。
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 5) 合并进微信的联系人资料与王姨打听底细页 */}
+              {wechatView === 'profile' && activeHDef && activeHState && (
+                <div className="flex-1 space-y-3 overflow-y-auto p-4 text-xs">
+                  <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-3.5">
+                    <img
+                      src={activeHDef.portraits.work}
+                      alt={activeHDef.name}
+                      className="h-16 w-16 rounded-2xl border border-slate-200 object-cover object-top"
+                    />
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900">
+                        {activeHDef.name} · {activeHDef.age}岁
+                      </h3>
+                      <p className="text-sky-700">{activeHDef.profession}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">{activeHDef.originTag}</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-white p-3 text-center">
+                    <div>
+                      <div className="text-[10px] text-slate-400">心动值</div>
+                      <div className="text-base font-bold text-rose-600">{activeHState.heart}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400">戒心值</div>
+                      <div className="text-base font-bold text-amber-600">{activeHState.guard}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400">约会进度</div>
+                      <div className="text-base font-bold text-sky-600">
+                        {activeHState.datesCompleted ?? 0} / 3
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 bg-white p-3.5 leading-relaxed text-slate-600">
+                    <div className="mb-1 font-bold text-slate-900">人物印象</div>
+                    <p>{activeHDef.bio}</p>
+                    <p className="mt-2 text-[11px] text-slate-500">
+                      偏好约会地：{activeHDef.preferredLocations.map((l) => CITY_LOCATIONS[l].name).join('、')}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      外卖地址：{activeHState.addressUnlocked ? activeHDef.deliveryAddress : '尚未获取（在微信聊天中解锁）'}
+                    </p>
+                  </div>
+
+                  {/* 王姨打听底细 */}
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="font-bold text-amber-900">
+                        <Sparkles className="mr-1 inline h-3.5 w-3.5 text-amber-600" />
+                        王姨私下底细情报
+                      </span>
+                      <span className="text-[11px] text-amber-700">剩余打听次数：{stats.intelUsesLeft}</span>
+                    </div>
+                    {activeHState.intelRevealed ? (
+                      <div className="space-y-1.5 text-amber-900">
+                        <p>{activeHDef.minefield}</p>
+                        <p className="text-emerald-800">【破冰钥匙】{activeHDef.breakthroughKey}</p>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() =>
-                          setActionPanel(actionPanel === 'none' ? 'red_packet' : 'none')
-                        }
-                        title="更多功能"
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-white/80 hover:bg-white/15 cursor-pointer"
+                        onClick={() => revealHeroineIntel(activeHDef.id)}
+                        className="mt-1 w-full rounded-xl bg-amber-500 py-2 font-bold text-white hover:bg-amber-600"
                       >
-                        <Plus className="h-4 w-4" />
+                        消耗 1 次机会向王姨打听底细
                       </button>
-                      <input
-                        type="text"
-                        value={inputText}
-                        onChange={(e) => setInputText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') void handleSendAiWechat();
-                        }}
-                        placeholder={
-                          isAiConfigured
-                            ? `AI 自由聊（可要地址 / 聊天 / 借钱）…`
-                            : '未配置 AI 模型（点击右侧开启自由输入）'
-                        }
-                        disabled={sendingAi}
-                        className="flex-1 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs text-white placeholder:text-white/40 focus:border-sky-400 focus:outline-none"
-                      />
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ================= 美团外卖 App ================= */}
+          {app === 'meituan' && (
+            <div className="flex flex-1 flex-col overflow-hidden bg-slate-50">
+              <div className="flex shrink-0 items-center justify-between border-b border-amber-200 bg-amber-400 px-3 py-2.5 text-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setApp('home')}
+                  className="inline-flex items-center gap-1 text-xs font-bold"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  桌面
+                </button>
+                <span className="text-sm font-extrabold">美团外卖 · 暖心投喂</span>
+                <span className="w-10" />
+              </div>
+              <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-3">
+                  <div className="mb-2 text-xs font-bold text-slate-800">选择收货对象（需先在微信要到地址）</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {metHeroines.filter((h) => heroines[h.id].addressUnlocked).length === 0 ? (
+                      <p className="text-xs text-slate-400">暂无已解锁地址的联系人，先去微信聊天要地址吧！</p>
+                    ) : (
+                      metHeroines
+                        .filter((h) => heroines[h.id].addressUnlocked)
+                        .map((h) => (
+                          <button
+                            key={h.id}
+                            type="button"
+                            onClick={() => setDeliveryTarget(h.id)}
+                            className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                              deliveryTarget === h.id
+                                ? 'bg-amber-500 text-white'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {h.name}
+                          </button>
+                        ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {DELIVERY_MENU.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-3"
+                    >
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">{item.name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {item.shopName} · {item.desc}
+                        </div>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => void handleSendAiWechat()}
-                        disabled={sendingAi}
-                        className="flex h-8 items-center gap-1 rounded-xl bg-sky-600 px-3 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-50 cursor-pointer"
+                        disabled={!deliveryTarget}
+                        onClick={() => deliveryTarget && orderFoodDelivery(deliveryTarget, item.id)}
+                        className="shrink-0 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-40"
                       >
-                        {isAiConfigured ? (
-                          <>
-                            <Send className="h-3.5 w-3.5" />
-                            {sendingAi ? '...' : '发送'}
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="h-3.5 w-3.5" />
-                            配AI
-                          </>
-                        )}
+                        ¥{item.price} 下单
                       </button>
                     </div>
-                  </>
+                  ))}
+                </div>
+
+                {deliveryOrders.length > 0 && (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-3">
+                    <div className="mb-1.5 text-xs font-bold text-slate-800">历史外卖订单</div>
+                    <div className="space-y-1.5 text-[11px] text-slate-600">
+                      {deliveryOrders.slice(0, 5).map((o) => (
+                        <div key={o.id} className="flex justify-between">
+                          <span>
+                            送给 {o.heroineName} · {o.itemName}
+                          </span>
+                          <span className="font-semibold text-amber-700">¥{o.price}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </div>
             </div>
           )}
 
-          {/* ================= 2. 模拟「美团外卖」App（严格地址闭环门禁） ================= */}
-          {tab === 'meituan' && (
-            <div className="flex h-full flex-col bg-slate-950">
-              {/* 美团招牌黄黑顶部栏 */}
-              <div className="bg-amber-400 px-3.5 py-2.5 text-slate-950">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 font-extrabold text-sm">
-                    <UtensilsCrossed className="h-4 w-4" />
-                    <span>美团外卖 · 暖心投喂专送</span>
+          {/* ================= 掌上证券 App（A股红涨绿跌） ================= */}
+          {app === 'stock' && (
+            <div className="flex flex-1 flex-col overflow-hidden bg-slate-50">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-sky-700 px-3 py-2.5 text-white">
+                <button
+                  type="button"
+                  onClick={() => setApp('home')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  桌面
+                </button>
+                <span className="text-sm font-bold">掌上证券 · 第{stockMarket.day}交易日</span>
+                <button
+                  type="button"
+                  disabled={stockRefreshUsed}
+                  onClick={() => refreshStockMarket()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2 py-1 text-[11px] font-semibold hover:bg-white/25 disabled:opacity-40"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  {stockRefreshUsed ? '本时段已刷' : '刷新'}
+                </button>
+              </div>
+              <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+                <div className="rounded-2xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
+                  <div className="font-bold">
+                    <TrendingUp className="mr-1 inline h-3.5 w-3.5" />
+                    市场快讯
                   </div>
-                  <span className="rounded-full bg-slate-950/15 px-2 py-0.5 text-[11px] font-bold">
-                    余额 ¥{stats.savings.toLocaleString()}
-                  </span>
+                  <p className="mt-1 leading-relaxed">{stockMarket.headline}</p>
+                  {stockMarket.nextHint && heroines.shen_shuyao?.met && (
+                    <p className="mt-1.5 rounded-lg bg-white/80 p-2 text-[11px] text-slate-700">
+                      {stockMarket.nextHint.reason}
+                    </p>
+                  )}
                 </div>
 
-                {/* 收货人切换 */}
-                <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5">
-                  {metHeroines.map((h) => {
-                    const st = heroines[h.id];
-                    const selected = h.id === effectiveHeroineId;
-                    return (
-                      <button
-                        key={h.id}
-                        type="button"
-                        onClick={() => setActiveHeroineId(h.id)}
-                        className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
-                          selected
-                            ? 'bg-slate-950 text-amber-300'
-                            : 'bg-slate-950/15 text-slate-900 hover:bg-slate-950/25'
-                        }`}
-                      >
-                        <span>{h.name}</span>
-                        {st.addressUnlocked ? (
-                          <MapPin className="h-3 w-3 text-emerald-500" />
-                        ) : (
-                          <Lock className="h-3 w-3 opacity-70" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 收货地址闭环校验栏 */}
-              <div className="border-b border-white/10 bg-slate-900/90 px-3.5 py-2.5">
-                {activeState.addressUnlocked ? (
-                  <div className="flex items-start gap-2 text-xs">
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                    <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-emerald-300">
-                        收货人：{activeHeroine.name}
-                        {activeHeroine.isLongDistance && (
-                          <span className="ml-1.5 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">
-                            跨城异地专送
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-white/75">
-                        {activeHeroine.deliveryAddress}
-                      </div>
-                      <div className="mt-0.5 text-[10px] text-white/45">
-                        本周已投喂 {activeState.weeklyDeliveryCount} 次（每周第1次满好感，多点防刷递减）
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-start justify-between gap-2 rounded-xl border border-rose-400/35 bg-rose-950/40 p-2.5 text-xs">
-                    <div className="flex items-start gap-2">
-                      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-                      <div>
-                        <div className="font-bold text-rose-300">
-                          未获取「{activeHeroine.name}」的收货地址，无法下单！
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-white/70">
-                          请先切回微信聊天（点击「要地址」快捷选项或用 AI 聊天要到地址）或推进剧情解锁。
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setTab('wechat')}
-                      className="shrink-0 rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-500 cursor-pointer"
-                    >
-                      去微信要地址
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* 分类筛选 */}
-              <div className="flex gap-1.5 border-b border-white/10 px-3.5 py-2 text-xs">
-                {[
-                  { id: 'all' as const, label: '全部' },
-                  { id: 'milk_tea' as const, label: '奶茶甜饮' },
-                  { id: 'coffee' as const, label: '精品咖啡' },
-                  { id: 'meal' as const, label: '暖心正餐' },
-                ].map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setMeituanCategory(c.id)}
-                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition cursor-pointer ${
-                      meituanCategory === c.id
-                        ? 'bg-amber-400 font-bold text-slate-950'
-                        : 'bg-white/10 text-white/75 hover:bg-white/15'
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* 商品列表 + 历史订单 */}
-              <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
-                {filteredMenu.map((item) => {
-                  const isPref = activeHeroine.preferredFoodCategory === item.category;
-                  const canOrder =
-                    activeState.addressUnlocked &&
-                    activeState.stage !== 'blocked' &&
-                    stats.savings >= item.price;
-
+                {stockMarket.stocks.map((st) => {
+                  const pct = ((st.price - st.prevPrice) / st.prevPrice) * 100;
+                  const isUp = pct >= 0;
+                  const hold = stockHoldings[st.id];
                   return (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-900/80 p-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-xs font-bold text-white">{item.name}</span>
-                          {isPref && (
-                            <span className="shrink-0 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] text-amber-300">
-                              她最爱
-                            </span>
-                          )}
+                    <div key={st.id} className="rounded-2xl border border-slate-200 bg-white p-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="text-xs font-bold text-slate-900">{st.name}</span>
+                          <span className="ml-1.5 text-[10px] text-slate-400">
+                            {st.code} · {st.sector}
+                          </span>
                         </div>
-                        <div className="mt-0.5 text-[10px] text-white/50">{item.shopName}</div>
-                        <p className="mt-1 text-[11px] text-white/70">{item.desc}</p>
+                        <div className={`text-right text-xs font-bold ${isUp ? 'text-rose-600' : 'text-emerald-600'}`}>
+                          ¥{st.price.toFixed(2)} ({isUp ? '+' : ''}
+                          {pct.toFixed(1)}%)
+                        </div>
                       </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1.5">
-                        <span className="text-sm font-extrabold text-amber-300">¥{item.price}</span>
+                      {hold && (
+                        <div className="mt-1 text-[11px] text-slate-500">
+                          持仓：{hold.shares} 股 · 均价 ¥{hold.avgCost.toFixed(2)}
+                        </div>
+                      )}
+                      <div className="mt-2.5 flex gap-2 text-[11px]">
                         <button
                           type="button"
-                          disabled={!canOrder}
-                          onClick={() => orderFoodDelivery(effectiveHeroineId, item.id)}
-                          className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                            canOrder
-                              ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
-                              : 'bg-white/10 text-white/40 cursor-not-allowed'
-                          }`}
+                          onClick={() => buyStockShares(st.id, 100)}
+                          className="flex-1 rounded-lg bg-rose-600 py-1.5 font-bold text-white hover:bg-rose-700"
                         >
-                          {!activeState.addressUnlocked ? '缺地址' : '立即下单'}
+                          买 100 股
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!hold || hold.shares < 100}
+                          onClick={() => sellStockShares(st.id, 100)}
+                          className="flex-1 rounded-lg bg-emerald-600 py-1.5 font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
+                        >
+                          卖 100 股
                         </button>
                       </div>
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          )}
 
-                {deliveryOrders.length > 0 && (
-                  <div className="pt-2 space-y-1.5">
-                    <div className="text-[11px] font-bold text-white/60">最近外卖订单</div>
-                    {deliveryOrders.slice(0, 5).map((ord) => (
-                      <div
-                        key={ord.id}
-                        className="flex items-center justify-between rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-[11px]"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-white">
-                            送给 {ord.heroineName} · {ord.itemName}
-                          </div>
-                          <div className="truncate text-[10px] text-white/45">{ord.time}</div>
+          {/* ================= 朋友圈 App ================= */}
+          {app === 'moments' && (
+            <div className="flex flex-1 flex-col overflow-hidden bg-slate-50">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => setApp('home')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  桌面
+                </button>
+                <span className="text-sm font-bold text-slate-900">朋友圈</span>
+                <span className="w-10" />
+              </div>
+              <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+                {visibleMoments.map((m) => (
+                  <div key={m.id} className="rounded-2xl border border-slate-200 bg-white p-3.5">
+                    <div className="flex items-start gap-2.5">
+                      <img
+                        src={m.avatarUrl}
+                        alt={m.authorName}
+                        className="h-10 w-10 shrink-0 rounded-xl object-cover object-top"
+                      />
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-900">{m.authorName}</span>
+                          <span className="text-[10px] text-slate-400">{m.timeAgo}</span>
                         </div>
-                        <span className="ml-2 shrink-0 text-emerald-300">
-                          -¥{ord.price} · {ord.status}
+                        <p className="mt-1 text-xs leading-relaxed text-slate-700">{m.content}</p>
+                        <div className="mt-2 flex justify-end">
+                          <button
+                            type="button"
+                            disabled={m.liked}
+                            onClick={() => likeMoment(m.id)}
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                              m.liked
+                                ? 'bg-rose-50 text-rose-500'
+                                : 'bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600'
+                            }`}
+                          >
+                            <Heart className={`h-3 w-3 ${m.liked ? 'fill-rose-500' : ''}`} />
+                            {m.liked ? '已赞' : '点赞'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ================= 手机银行 App ================= */}
+          {app === 'bank' && (
+            <div className="flex flex-1 flex-col overflow-hidden bg-slate-50">
+              <div className="flex shrink-0 items-center justify-between border-b border-sky-700 bg-sky-700 px-3 py-2.5 text-white">
+                <button
+                  type="button"
+                  onClick={() => setApp('home')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  桌面
+                </button>
+                <span className="text-sm font-bold">手机银行</span>
+                <span className="w-10" />
+              </div>
+              <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+                <div className="rounded-2xl bg-gradient-to-br from-sky-600 to-blue-700 p-4 text-white shadow">
+                  <div className="text-xs text-sky-100">当前可用存款</div>
+                  <div className="mt-1 text-2xl font-extrabold">¥{stats.savings.toLocaleString()}</div>
+                  <div className="mt-2 flex justify-between text-[11px] text-sky-100">
+                    <span>月薪 ¥{stats.monthlySalary.toLocaleString()}</span>
+                    <span>月房租 ¥{stats.monthlyRent.toLocaleString()}</span>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white p-3">
+                  <div className="mb-2 text-xs font-bold text-slate-800">收支流水明细</div>
+                  <div className="divide-y divide-slate-100">
+                    {bankSms.map((sms) => (
+                      <div key={sms.id} className="flex items-center justify-between py-2 text-xs">
+                        <div>
+                          <div className="font-medium text-slate-800">{sms.title}</div>
+                          <div className="text-[10px] text-slate-400">{sms.time}</div>
+                        </div>
+                        <span
+                          className={`font-bold ${sms.amount >= 0 ? 'text-rose-600' : 'text-emerald-700'}`}
+                        >
+                          {sms.amount >= 0 ? '+' : ''}¥{sms.amount.toLocaleString()}
                         </span>
                       </div>
                     ))}
                   </div>
-                )}
+                </div>
               </div>
             </div>
           )}
+        </div>
 
-          {/* ================= 2.5 掌上股市（A股红涨绿跌模拟炒股） ================= */}
-          {tab === 'stock' && (() => {
-            const holdingsMap = stockHoldings ?? {};
-            const stocks = stockMarket?.stocks ?? [];
-            let totalMarketValue = 0;
-            let totalCostBasis = 0;
-            for (const s of stocks) {
-              const h = holdingsMap[s.id];
-              if (h && h.shares > 0) {
-                totalMarketValue += Math.round(h.shares * s.price);
-                totalCostBasis += Math.round(h.shares * h.avgCost);
-              }
-            }
-            const totalFloatingPnl = totalMarketValue - totalCostBasis;
-            const totalAssets = stats.savings + totalMarketValue;
-            const shenUnlocked =
-              Boolean(heroines.shen_shuyao?.met) && (heroines.shen_shuyao?.heart ?? 0) >= 35;
-
-            return (
-              <div className="flex h-full flex-col bg-slate-950">
-                {/* 顶部资产总览与刷新栏 */}
-                <div className="border-b border-white/10 bg-slate-900/95 px-3.5 py-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <TrendingUp className="h-4 w-4 text-rose-400" />
-                      <span className="text-xs font-extrabold text-white">
-                        掌上证券 · 第 {stockMarket?.day ?? 1} 交易日
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => refreshStockMarket()}
-                      className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25 cursor-pointer"
-                    >
-                      <RefreshCw className="h-3 w-3" /> 刷新行情
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-slate-950/75 p-2.5 text-[11px]">
-                    <div>
-                      <div className="text-[10px] text-white/50">总资产</div>
-                      <div className="font-bold text-white">¥{totalAssets.toLocaleString()}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-white/50">持仓市值</div>
-                      <div className="font-bold text-sky-300">¥{totalMarketValue.toLocaleString()}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-white/50">持仓浮盈</div>
-                      <div
-                        className={`font-bold ${
-                          totalFloatingPnl > 0
-                            ? 'text-rose-400'
-                            : totalFloatingPnl < 0
-                              ? 'text-emerald-400'
-                              : 'text-white/70'
-                        }`}
-                      >
-                        {totalFloatingPnl >= 0
-                          ? `+¥${totalFloatingPnl.toLocaleString()}`
-                          : `-¥${Math.abs(totalFloatingPnl).toLocaleString()}`}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 搞笑大盘头条 */}
-                  <div className="rounded-lg border border-amber-400/25 bg-amber-950/30 px-2.5 py-1.5 text-[11px] text-amber-200">
-                    <span className="font-bold text-amber-300">【盘面快讯】</span>
-                    {stockMarket?.headline ?? '大盘窄幅震荡，散户情绪稳定。'}
-                  </div>
-
-                  {/* 沈书瑶券商内部研报卡片 */}
-                  {shenUnlocked && stockMarket?.nextHint ? (
-                    <div className="rounded-xl border border-sky-400/35 bg-sky-950/40 px-2.5 py-2 text-[11px]">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-sky-300">沈书瑶 · 券商内部研报</span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                            stockMarket.nextHint.direction === 'up'
-                              ? 'bg-rose-500/25 text-rose-300'
-                              : 'bg-emerald-500/25 text-emerald-300'
-                          }`}
-                        >
-                          下期看{stockMarket.nextHint.direction === 'up' ? '涨 ↑' : '跌 ↓'}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-white/85">
-                        标的：<strong>{stockMarket.nextHint.stockName}</strong> — {stockMarket.nextHint.reason}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[10px] text-white/55">
-                      <Lock className="h-3 w-3 shrink-0" />
-                      <span>认识「沈书瑶」且心动 ≥ 35 可解锁她的券商下期内部研报！</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* 6 只股票行情列表与交易面板 */}
-                <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
-                  {stocks.map((stock) => {
-                    const holding = holdingsMap[stock.id];
-                    const changePct =
-                      stock.prevPrice > 0
-                        ? ((stock.price - stock.prevPrice) / stock.prevPrice) * 100
-                        : 0;
-                    const isUp = changePct >= 0;
-                    const maxAffordableLots = Math.floor(stats.savings / (stock.price * 100));
-                    const floatingPnl =
-                      holding && holding.shares > 0
-                        ? Math.round((stock.price - holding.avgCost) * holding.shares)
-                        : 0;
-
-                    // 计算 10 点微型走势折线
-                    const pts = stock.history.slice(-10);
-                    const minP = Math.min(...pts);
-                    const maxP = Math.max(...pts);
-                    const span = Math.max(0.01, maxP - minP);
-                    const polyPoints = pts
-                      .map((p, idx) => {
-                        const x = pts.length === 1 ? 36 : (idx / (pts.length - 1)) * 72;
-                        const y = 22 - ((p - minP) / span) * 18;
-                        return `${x.toFixed(1)},${y.toFixed(1)}`;
-                      })
-                      .join(' ');
-
-                    return (
-                      <div
-                        key={stock.id}
-                        className="rounded-2xl border border-white/10 bg-slate-900/80 p-3 space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate text-xs font-bold text-white">
-                                {stock.name}
-                              </span>
-                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] text-white/60">
-                                {stock.sector}
-                              </span>
-                            </div>
-                            <div className="text-[10px] text-white/45">{stock.code} · {stock.desc}</div>
-                          </div>
-
-                          {/* 微型 K 线与现价 */}
-                          <div className="flex shrink-0 items-center gap-2.5">
-                            <svg width="72" height="26" className="overflow-visible">
-                              <polyline
-                                fill="none"
-                                stroke={isUp ? '#fb7185' : '#34d399'}
-                                strokeWidth="1.75"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                points={polyPoints}
-                              />
-                            </svg>
-                            <div className="text-right">
-                              <div
-                                className={`text-sm font-extrabold ${
-                                  isUp ? 'text-rose-400' : 'text-emerald-400'
-                                }`}
-                              >
-                                ¥{stock.price.toFixed(2)}
-                              </div>
-                              <div
-                                className={`flex items-center justify-end gap-0.5 text-[10px] font-semibold ${
-                                  isUp ? 'text-rose-300' : 'text-emerald-300'
-                                }`}
-                              >
-                                {isUp ? (
-                                  <TrendingUp className="h-2.5 w-2.5" />
-                                ) : (
-                                  <TrendingDown className="h-2.5 w-2.5" />
-                                )}
-                                {isUp ? '+' : ''}
-                                {changePct.toFixed(2)}%
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* 持仓明细条 */}
-                        {holding && holding.shares > 0 && (
-                          <div className="flex items-center justify-between rounded-lg bg-black/35 px-2.5 py-1 text-[10px]">
-                            <span className="text-white/75">
-                              持仓 <strong>{holding.shares}</strong> 股 · 成本 ¥{holding.avgCost.toFixed(2)}
-                            </span>
-                            <span
-                              className={`font-bold ${
-                                floatingPnl >= 0 ? 'text-rose-400' : 'text-emerald-400'
-                              }`}
-                            >
-                              浮盈 {floatingPnl >= 0 ? `+¥${floatingPnl}` : `-¥${Math.abs(floatingPnl)}`}
-                            </span>
-                          </div>
-                        )}
-
-                        {/* 买卖操作按钮（1手=100股） */}
-                        <div className="grid grid-cols-5 gap-1 text-[10px]">
-                          <button
-                            type="button"
-                            disabled={maxAffordableLots < 1}
-                            onClick={() => buyStockShares(stock.id, 100)}
-                            className="rounded-lg bg-rose-500/20 py-1.5 font-bold text-rose-200 hover:bg-rose-500/35 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            买1手
-                          </button>
-                          <button
-                            type="button"
-                            disabled={maxAffordableLots < 5}
-                            onClick={() => buyStockShares(stock.id, 500)}
-                            className="rounded-lg bg-rose-500/20 py-1.5 font-bold text-rose-200 hover:bg-rose-500/35 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            买5手
-                          </button>
-                          <button
-                            type="button"
-                            disabled={maxAffordableLots < 1}
-                            onClick={() => buyStockShares(stock.id, maxAffordableLots * 100)}
-                            className="rounded-lg bg-rose-600/35 py-1.5 font-bold text-rose-100 hover:bg-rose-600/50 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            全仓
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!holding || holding.shares < 200}
-                            onClick={() =>
-                              holding && sellStockShares(stock.id, Math.floor(holding.shares / 200) * 100)
-                            }
-                            className="rounded-lg bg-emerald-500/20 py-1.5 font-bold text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            卖半
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!holding || holding.shares <= 0}
-                            onClick={() => holding && sellStockShares(stock.id, holding.shares)}
-                            className="rounded-lg bg-emerald-600/35 py-1.5 font-bold text-emerald-100 hover:bg-emerald-600/50 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            清仓
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* ================= 3. 朋友圈（仅展示已认识女主） ================= */}
-          {tab === 'moments' && (
-            <div className="h-full space-y-3 overflow-y-auto p-3.5">
-              {visibleMoments.length === 0 ? (
-                <div className="py-12 text-center text-xs text-white/50">
-                  推进主线认识更多女生后，这里会出现她们的朋友圈动态。
-                </div>
-              ) : (
-                visibleMoments.map((post) => (
-                  <div
-                    key={post.id}
-                    className="rounded-2xl border border-white/10 bg-slate-900/75 p-3.5 space-y-2"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <HeroineExprAvatar
-                        heroineId={post.heroineId}
-                        mood={heroines[post.heroineId]?.currentMood ?? 'neutral'}
-                        sizeClass="h-9 w-9"
-                      />
-                      <div>
-                        <div className="text-xs font-bold text-white">{post.authorName}</div>
-                        <div className="text-[10px] text-white/45">{post.timeAgo}</div>
-                      </div>
-                    </div>
-                    <p className="text-xs leading-relaxed text-white/90">{post.content}</p>
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        disabled={post.liked}
-                        onClick={() => likeMoment(post.id)}
-                        className={`flex items-center gap-1 rounded-full px-3 py-1 text-[11px] transition cursor-pointer ${
-                          post.liked
-                            ? 'bg-sky-500/20 text-sky-300'
-                            : 'bg-white/10 text-white/80 hover:bg-sky-500/20 hover:text-sky-300'
-                        }`}
-                      >
-                        <ThumbsUp className="h-3 w-3" />
-                        {post.liked ? '已赞' : `点赞（心动 +${post.likeHeartBonus}）`}
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-
-          {/* ================= 4. 银行短信与负债明细 ================= */}
-          {tab === 'bank' && (
-            <div className="h-full space-y-2.5 overflow-y-auto p-3.5">
-              <div className="rounded-2xl border border-sky-400/30 bg-sky-950/40 p-3.5">
-                <div className="text-[11px] text-sky-200/75">当前可用存款</div>
-                <div className="mt-0.5 text-xl font-bold text-white">
-                  ¥{stats.savings.toLocaleString()}
-                </div>
-                <div className="mt-1 text-[11px] text-white/60">
-                  月薪 ¥{stats.monthlySalary.toLocaleString()} ｜ 月房租 ¥
-                  {stats.monthlyRent.toLocaleString()} ｜ 生活费 ¥
-                  {stats.livingCost.toLocaleString()}
-                </div>
-              </div>
-
-              {HEROINE_LIST.filter((h) => (heroines[h.id]?.debt ?? 0) > 0).map((h) => (
-                <div
-                  key={h.id}
-                  className="flex items-center justify-between rounded-xl border border-amber-400/35 bg-amber-950/35 px-3.5 py-2.5 text-xs"
-                >
-                  <div>
-                    <div className="font-bold text-amber-200">欠 {h.name} 借款未还</div>
-                    <div className="text-[10px] text-white/60">见家长前必须还清该笔借款</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => repayDebt(h.id)}
-                    className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer"
-                  >
-                    还 ¥{heroines[h.id].debt.toLocaleString()}
-                  </button>
-                </div>
-              ))}
-
-              {bankSms.map((sms) => (
-                <div
-                  key={sms.id}
-                  className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/60 px-3.5 py-2.5 text-xs"
-                >
-                  <div className="min-w-0 pr-2">
-                    <div className="truncate font-medium text-white">{sms.title}</div>
-                    <div className="text-[10px] text-white/45">{sms.time}</div>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <div
-                      className={`font-bold ${
-                        sms.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {sms.amount >= 0
-                        ? `+¥${sms.amount.toLocaleString()}`
-                        : `-¥${Math.abs(sms.amount).toLocaleString()}`}
-                    </div>
-                    <div className="text-[10px] text-white/45">
-                      余额 ¥{sms.balance.toLocaleString()}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* ================= 5. 女主档案与门禁情报 ================= */}
-          {tab === 'intel' && (
-            <div className="h-full space-y-2.5 overflow-y-auto p-3.5">
-              <div className="rounded-xl border border-amber-400/30 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
-                红娘情报透视剩余次数：<strong>{stats.intelUsesLeft}</strong> 次（已认识 {metHeroines.length}/7 位女主）
-              </div>
-              {HEROINE_LIST.map((h) => {
-                const st = heroines[h.id];
-                if (!st.met) {
-                  return (
-                    <div
-                      key={h.id}
-                      className="flex items-center justify-between rounded-2xl border border-white/10 bg-slate-900/40 p-3 text-xs text-white/45"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Lock className="h-4 w-4" />
-                        <span>？？？ · 尚未在主线剧情中相遇（来源：{h.originTag}）</span>
-                      </div>
-                    </div>
-                  );
-                }
-                return (
-                  <div
-                    key={h.id}
-                    className="rounded-2xl border border-white/10 bg-slate-900/75 p-3 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <HeroineExprAvatar
-                          heroineId={h.id}
-                          mood={st.currentMood}
-                          sizeClass="h-8 w-8"
-                        />
-                        <div>
-                          <div className="text-xs font-bold text-white">
-                            {h.name} · {h.age}岁
-                            {h.isLongDistance && (
-                              <span className="ml-1 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">
-                                异地同乡
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10px] text-sky-300">
-                            {h.profession} · {h.originTag}
-                          </div>
-                        </div>
-                      </div>
-                      {!st.intelRevealed && (
-                        <button
-                          type="button"
-                          onClick={() => revealHeroineIntel(h.id)}
-                          disabled={stats.intelUsesLeft <= 0}
-                          className="rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-sky-500 disabled:opacity-40 cursor-pointer"
-                        >
-                          打听底细
-                        </button>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-white/70">{h.bio}</p>
-                    <div className="flex flex-wrap gap-1.5 text-[10px]">
-                      <span className="rounded bg-white/10 px-1.5 py-0.5 text-white/80">
-                        心动 {st.heart} / 戒心 {st.guard}
-                      </span>
-                      {h.requiresChatBeforeMeet && (
-                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-200">
-                          {st.offlineMet
-                            ? '已线下奔现'
-                            : `先聊后奔现（需心动≥${h.meetMinHeart}）`}
-                        </span>
-                      )}
-                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">
-                        {st.addressUnlocked ? '外卖地址已解锁' : '外卖地址未解锁'}
-                      </span>
-                    </div>
-                    {st.intelRevealed && (
-                      <div className="rounded-lg bg-black/40 p-2 text-[11px] space-y-1">
-                        <div className="text-rose-300">{h.minefield}</div>
-                        <div className="text-emerald-300">【破局关键】{h.breakthroughKey}</div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+        {/* 底部拟真 Home 导航条 */}
+        <div className="flex shrink-0 items-center justify-center bg-slate-900 py-2">
+          <button
+            type="button"
+            onClick={() => setApp('home')}
+            className="h-1.5 w-28 rounded-full bg-white/40 transition hover:bg-white/70"
+            aria-label="返回手机主屏幕"
+          />
         </div>
       </div>
     </div>
   );
-}
+};
